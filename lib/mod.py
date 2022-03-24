@@ -154,7 +154,7 @@ def saveModelSummary(path, landc, dem, mask, habs, dems, area = None, sid = None
                 total area per id will be returned.
     '''
     # Tests
-    if sid is None and area is not None:
+    if sid is not None and area is None:
         raise ValueError('The area file must be provided for summary outputs.')
     # Get overlap window
     window = rasterArrayWindow(landc, mask)
@@ -195,8 +195,10 @@ def saveModelSummary(path, landc, dem, mask, habs, dems, area = None, sid = None
         outputDataset.SetProjection(mask.GetProjection())
         outputBand = outputDataset.GetRasterBand(1)
     else:
-        summaryDict = {}
-    # row loop
+        summaryKeys  = numpy.array([], dtype = int)
+        summaryRange = numpy.array([], dtype = float)
+        summaryAoh   = numpy.array([], dtype = float)
+    # Row loop
     for subYOffset in range(mask.RasterYSize):
         subLandc = numpy.isin(
             landcBand.ReadAsArray(
@@ -234,8 +236,9 @@ def saveModelSummary(path, landc, dem, mask, habs, dems, area = None, sid = None
                 window['xsize'],
                 1
                 )
-        # process subset output
+        # process map or summary subset output
         if sid is None:
+            # map output
             if area is not None:
                 outputBand.WriteArray(
                     subLandc * subDem * subArea * subMask,
@@ -248,16 +251,43 @@ def saveModelSummary(path, landc, dem, mask, habs, dems, area = None, sid = None
                     xoff = 0,
                     yoff = subYOffset
                     )
-            outputDataset = None
         else:
-            # summarise line model by sid
-            sidKeys, sidIndex = numpy.unique(subSID, return_inverse=True)
-            lineDict = dict(zip(
-                sidKeys,
-                numpy.bincount(sidIndex, subLandc * subDem * subArea * subMask)
-                ))
-            summaryDict = dict(collections.Counter(summaryDict) + collections.Counter(lineDict))
-    # summary output
-    if sid is not None:
-        raise Exception('Work in progress')
-
+            # summary output
+            loopKeys, loopIndex = numpy.unique(subSID, return_inverse=True)
+            loopRange = numpy.bincount(loopIndex, (subMask * subArea).flatten())
+            loopAoh   = numpy.bincount(loopIndex, (subLandc * subDem * subMask * subArea).flatten())
+            summaryKeys  = numpy.append(summaryKeys, loopKeys)
+            summaryRange = numpy.append(summaryRange, loopRange)
+            summaryAoh   = numpy.append(summaryAoh, loopAoh)
+            print(loopKeys)
+            print(summaryKeys)
+            del loopIndex, loopKeys, loopRange, loopAoh
+    # Cleanup
+    if sid is None:
+        # Close output database
+        outputDataset = None
+    else:
+        # Summarise looped keys and values
+        outputKeys, outputIndex = numpy.unique(summaryKeys, return_inverse=True)
+        outputRange = numpy.bincount(outputIndex, summaryRange)
+        outputAoh   = numpy.bincount(outputIndex, summaryAoh)
+        # write summarised output
+        print(outputKeys)
+        print(outputRange)
+        print(outputAoh)
+        print(numpy.column_stack((
+                outputKeys,
+                outputRange,
+                outputAoh
+                )))
+        numpy.savetxt(
+            path,
+            numpy.column_stack((
+                outputKeys,
+                outputRange,
+                outputAoh
+                )),
+            header    = 'sid,range,aoh',
+            comments  = '',
+            delimiter = ','
+            )

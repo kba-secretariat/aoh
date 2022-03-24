@@ -14,8 +14,12 @@ def modeller(
     maskRast = None,
     maskVect = None,
     maskWhere = None,
-    area = None):
-    """
+    area = None,
+    sid = None):
+    """Model a sigle species
+
+    if sid is provided, a summary csv file is provided. This is mainly for KBA use.
+
         parameters:
             path (str): The output file path.
             landc (str): The path to the landcover file.
@@ -26,7 +30,7 @@ def modeller(
             maskWhere (str): Optional. A query to apply to the mask file
                 if this is a vector file.
             area (str): Optional. The path to the area file.
-
+            sid (str): Optional. The path to the spatial id file.
     """
     # mask test
     if maskRast is None and maskVect is None:
@@ -46,20 +50,21 @@ def modeller(
                 compress = False)
             mask = maskTemp.name
     # run model
-    lib.mod.saveModel(
+    lib.mod.saveModelSummary(
         path = path,
         landc = landc,
         dem = dem,
         mask = mask,
         habs = habs,
         dems = dems,
-        area = area
+        area = area,
+        sid = sid
         )
     # delete tmp maskfile if exists
     maskTemp.close()
 
 
-def serialModeller4KBA(species, path, landc, dem, mask, token, area = None):
+def serialModeller4KBA(species, path, landc, dem, mask, token, area = None, sid = None, filename = None):
     """Automatically create a species model.
 
     Suitable for serial modelling using the IUCN API.
@@ -75,6 +80,8 @@ def serialModeller4KBA(species, path, landc, dem, mask, token, area = None):
         Ursus_maritimus_nonbreeding.gpkg
         22823_breeding.gpkg
         22823_nonbreeding.gpkg
+    
+    If `sid` is provided, a species output
 
         parameters:
             species (int or str): The species' binomial or SIS taxon id.
@@ -84,6 +91,8 @@ def serialModeller4KBA(species, path, landc, dem, mask, token, area = None):
             mask (str): The file path to the mask vector file.
             token (str): A valid IUCN API token.
             area (str): Optional. The file path to the area file.
+            sid (str): Optional. The file path to the spatial id file.
+            filename (str): Optional. The name of the output file without extension.
     """
     # Get and clean taxon object
     taxon = lib.taxon.TaxonFactoryIUCN(species, token)
@@ -129,8 +138,11 @@ def serialModeller4KBA(species, path, landc, dem, mask, token, area = None):
                 majorImportance = ('Yes', 'No'),
                 )
         try:
+            if filename is None:
+                filename = f'{species}_{season}'
+            extension = 'tif' if sid is None else 'csv'
             modeller(
-                path = path_join(path, f'{species}_{season}.tif'),
+                path = path_join(path, f'{filename}.{extension}'),
                 landc = MP.habMap,
                 dem = MP.elvMap,
                 habs = taxon.habitatCodes(MP),
@@ -138,15 +150,12 @@ def serialModeller4KBA(species, path, landc, dem, mask, token, area = None):
                 maskRast = None,
                 maskVect = mask,
                 maskWhere = f"id_no = {taxon.taxonid} and season in ('{season}', 'resident')",
-                area = MP.srfMap
+                area = MP.srfMap,
+                sid = sid
                 )
         except Exception as e:
             #print(e)
             print(f'ERROR: {taxon.scientific_name} ({taxon.taxonid}) {season} season: {e}')
-
-
-def summarise(tax, landc, dem, area, mask, sf7id):
-    pass
 
 
 #############

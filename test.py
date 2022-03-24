@@ -62,6 +62,8 @@ aoh.serialModeller4KBA(
     mask = 'KBAranges_2021-3.gpkg',
     token = '2849be0a0cbd990f5baacdc41f81a3b51e2e9bca67cabec6f722cbe6db8364d0',
     area = None)
+
+import aoh
 aoh.serialModeller4KBA(
     species = 'Gorilla beringei',
     path = '/media/redlist/Extreme_APDB/ESACCI/outputs',
@@ -69,7 +71,29 @@ aoh.serialModeller4KBA(
     dem = 'esacci_dem.tif',
     mask = 'KBAranges_2021-3.gpkg',
     token = '2849be0a0cbd990f5baacdc41f81a3b51e2e9bca67cabec6f722cbe6db8364d0',
-    area = None)
+    area = None,
+    sid = None,
+    filename = 'Gorilla beringei bin-model')
+aoh.serialModeller4KBA(
+    species = 'Gorilla beringei',
+    path = '/media/redlist/Extreme_APDB/ESACCI/outputs',
+    landc = 'esacci_2020.tif',
+    dem = 'esacci_dem.tif',
+    mask = 'KBAranges_2021-3.gpkg',
+    token = '2849be0a0cbd990f5baacdc41f81a3b51e2e9bca67cabec6f722cbe6db8364d0',
+    area = 'esacci_area_64_lzw.tif',
+    sid = None,
+    filename = 'Gorilla beringei area-model')
+aoh.serialModeller4KBA(
+    species = 'Gorilla beringei',
+    path = '/media/redlist/Extreme_APDB/ESACCI/outputs',
+    landc = 'esacci_2020.tif',
+    dem = 'esacci_dem.tif',
+    mask = 'KBAranges_2021-3.gpkg',
+    token = '2849be0a0cbd990f5baacdc41f81a3b51e2e9bca67cabec6f722cbe6db8364d0',
+    area = 'esacci_area_64_lzw.tif',
+    sid = 'esacci_sf7id_lzw.tif',
+    filename = 'Gorilla beringei summary')
 
 
 from osgeo import ogr

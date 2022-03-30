@@ -17,7 +17,7 @@ def habitatSeasonality(taxon):
         ]) > 0:
         seasons.append('nonbreeding')
     if len([
-        'nonbreeding' for h in taxon.habitats
+        'resident' for h in taxon.habitats
         if h['season'] in ('Resident', 'Seasonal Occurrence Unknown')
         and h['suitability'] in ('Suitable', 'Unknown')
         ]) > 0:

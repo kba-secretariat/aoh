@@ -1,8 +1,9 @@
 
 import tempfile
 import iucn_modlib
-from os.path import join as path_join
+from os.path import join as ospathjoin
 from . import lib
+import traceback
 
 
 def modeller(
@@ -50,7 +51,7 @@ def modeller(
                 compress = False)
             mask = maskTemp.name
     # run model
-    lib.mod.saveModelSummary(
+    lib.mod.saveModel(
         path = path,
         landc = landc,
         dem = dem,
@@ -64,7 +65,7 @@ def modeller(
     maskTemp.close()
 
 
-def serialModeller4KBA(species, path, landc, dem, mask, token, area = None, sid = None, filename = None):
+def serialModeller4KBA(species, path, landc, dem, mask, taxObj = None, token = None, batchPath = None, conKBA = None, area = None, sid = None, filename = None):
     """Automatically create a species model.
 
     Suitable for serial modelling using the IUCN API.
@@ -95,7 +96,17 @@ def serialModeller4KBA(species, path, landc, dem, mask, token, area = None, sid 
             filename (str): Optional. The name of the output file without extension.
     """
     # Get and clean taxon object
-    taxon = lib.taxon.TaxonFactoryIUCN(species, token)
+    if isinstance(species, iucn_modlib.Taxon):
+        taxon = species
+        species = taxon.taxonid
+    elif token is not None:
+        taxon = lib.taxon.TaxonFactoryRedListAPI(species, token)
+    elif batchPath is not None:
+        taxon = lib.taxon.TaxonFactoryRedListBatch(species, lib.taxon.loadBatchSource(batchPath))
+    elif conKBA is not None:
+        taxon = lib.taxon.TaxonFactoryKBA(species, conKBA)
+    else:
+        raise Exception('at least one of token, batchPath or conKBA must be provided')
     # Find if species is resident or seasonal
     habitatSeasons = lib.seasonality.habitatSeasonality(taxon)
     rangeSeasons = lib.seasonality.rangeSeasonality(mask, taxon.taxonid)
@@ -106,7 +117,6 @@ def serialModeller4KBA(species, path, landc, dem, mask, token, area = None, sid 
         seasons = ('breeding', 'nonbreeding')
     # Run modeller
     for season in seasons:
-        print(f'modelling {season}')
         if season == 'resident':
             MP = iucn_modlib.ModelParameters(
                 habMap = landc,
@@ -142,7 +152,7 @@ def serialModeller4KBA(species, path, landc, dem, mask, token, area = None, sid 
                 filename = f'{species}_{season}'
             extension = 'tif' if sid is None else 'csv'
             modeller(
-                path = path_join(path, f'{filename}.{extension}'),
+                path = ospathjoin(path, f'{filename}.{extension}'),
                 landc = MP.habMap,
                 dem = MP.elvMap,
                 habs = taxon.habitatCodes(MP),
@@ -153,96 +163,8 @@ def serialModeller4KBA(species, path, landc, dem, mask, token, area = None, sid 
                 area = MP.srfMap,
                 sid = sid
                 )
-        except Exception as e:
-            #print(e)
-            print(f'ERROR: {taxon.scientific_name} ({taxon.taxonid}) {season} season: {e}')
-
-
-#############
-# Scrapbook #
-#############
-
-#def readLine(raster, offset, band=1):
-#    '''Read a line (row) from a raster
-#    
-#    offset to read the first line: 0
-#    offset to read the 10th line: 9
-#    '''
-#    output = raster.GetRasterBand(band).ReadAsArray(
-#        xoff = 0,
-#        yoff = offset,
-#        win_xsize = raster.RasterXSize,
-#        win_ysize = 1
-#        ).tolist()[0]
-#    return output
-
-
-#readLine(landc, 1)[:10]
-#readLine(dem,   1)[:10]
-#readLine(area,  1)[:10]
-#readLine(sf7id, 1)[:10]
-
-
-#def aohLineModeller(landc, dem, area, mask, landcClasses, demBounds):
-#	'''Model a vector of area values
-#
-#	Returns a vector of area values where the area value from area is set to 0
-#	if one of the following occurs:
-#	    the value in landc is not in landcClasses,
-#	    the value in dem is not within the value in demBounds,
-#	    the mask is not 1.
-#	'''
-
-
-#tmpDir = tempfile.gettempdir()
-
-
-#def aohModeller(landcFile, demFile, areaFile, rangeFile, maskWhere, maskFolder, sf7idFile):
-#
-#    # test files for congruency
-#    with gdal.Open(landcFile, gdal.GA_ReadOnly) as landc:
-#        for f in (demFile, areaFile, sf7idFile):
-#            with gdal.Open(f, gdal.GA_ReadOnly) as f:
-#                if landc.GetGeoTransform() != f.GetGeoTransform():
-#                    raise Exception(f"Extents and resolution don't match for \
-#                        {landc.GetDescritpion()} and {f.GetDescription()}")
-#
-#    # create temporary maskFile
-#    maskFile = tempfile.SpooledTemporaryFile()
-#
-#    # open files
-#    landc = gdal.Open(landcFile, gdal.GA_ReadOnly)
-#    dem   = gdal.Open(demFile,   gdal.GA_ReadOnly)
-#    area  = gdal.Open(areaFile,  gdal.GA_ReadOnly)
-#    sf7id = gdal.Open(sf7idFile, gdal.GA_ReadOnly)
-#    mask  = gdal.Open(maskFile,  gdal.GA_ReadOnly)
-
-
-
-
-#landcFile = 'esacci_2020.tif'
-#demFile   = 'esacci_dem.tif'
-#areaFile  = 'esacci_area_64_lzw.tif'
-#sf7idFile = 'esacci_sf7id_lzw.tif'
-#rangeFile = 'rl2021.3.resident.gpkg'
-#maskWhere = 'id_no = 39994'
-#maskWhere = 'id_no = 2477'
-
-#landc = gdal.Open(landcFile, gdal.GA_ReadOnly)
-#dem   = gdal.Open(demFile,   gdal.GA_ReadOnly)
-#area  = gdal.Open(areaFile,  gdal.GA_ReadOnly)
-#sf7id = gdal.Open(sf7idFile, gdal.GA_ReadOnly)
-#mask  = gdal.Open(maskFile,  gdal.GA_ReadOnly)
-
-
-
-#makeMask('rl2021.3.resident.gpkg', 'esacci_2020.tif', 'id_no=39994', 'gorilla_beringei.binary.tif')
-#makeMask('rl2021.3.resident.gpkg', 'esacci_2020.tif', 'id_no=2477', 'blue_whale.binary.tif')
-
-
-
-
-
-
-
+        #except Exception as e:
+        #    print(f'ERROR: {taxon.scientific_name} ({taxon.taxonid}) {season} season: {e}')
+        except Exception:
+            traceback.print_exc()
 

@@ -104,6 +104,14 @@ def serialModeller4KBA(species, path, landc, dem, mask, taxObj = None, token = N
     elif batchPath is not None:
         taxon = lib.taxon.TaxonFactoryRedListBatch(species, lib.taxon.loadBatchSource(batchPath))
     elif conKBA is not None:
+        if type(conKBA) == dict:
+            import psycopg2
+            conKBA = psycopg2.connect(
+                host = conKBA["host"],
+                database = conKBA["database"],
+                user = conKBA["user"],
+                password = conKBA["password"]
+                )
         taxon = lib.taxon.TaxonFactoryKBA(species, conKBA)
     else:
         raise Exception('at least one of token, batchPath or conKBA must be provided')

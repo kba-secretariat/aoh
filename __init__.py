@@ -1,7 +1,7 @@
 
 import tempfile
 import iucn_modlib
-from os.path import join as ospathjoin
+import os
 from . import lib
 import traceback
 
@@ -65,7 +65,7 @@ def modeller(
     maskTemp.close()
 
 
-def serialModeller4KBA(species, path, landc, dem, mask, taxObj = None, token = None, batchPath = None, conKBA = None, area = None, sid = None, filename = None):
+def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath = None, conKBA = None, area = None, sid = None, filename = None):
     """Automatically create a species model.
 
     Suitable for serial modelling using the IUCN API.
@@ -85,7 +85,8 @@ def serialModeller4KBA(species, path, landc, dem, mask, taxObj = None, token = N
     If `sid` is provided, a species output
 
         parameters:
-            species (int or str): The species' binomial or SIS taxon id.
+            species (int, str, iucn_modlib.Taxon): The species' binomial, SIS taxon id,
+            or an iucn_modlib.Taxon object.
             path (str): The file path of the folder where to write the file.
             landc (str): The file path to the landcover file
             dem (str): The file path to the DEM file.
@@ -158,19 +159,20 @@ def serialModeller4KBA(species, path, landc, dem, mask, taxObj = None, token = N
         try:
             if filename is None:
                 filename = f'{species}_{season}'
-            extension = 'tif' if sid is None else 'csv'
-            modeller(
-                path = ospathjoin(path, f'{filename}.{extension}'),
-                landc = MP.habMap,
-                dem = MP.elvMap,
-                habs = taxon.habitatCodes(MP),
-                dems = (taxon.elevation_lower, taxon.elevation_upper),
-                maskRast = None,
-                maskVect = mask,
-                maskWhere = f"id_no = {taxon.taxonid} and season in ('{season}', 'resident')",
-                area = MP.srfMap,
-                sid = sid
-                )
+            extension = 'tif' if sid is None else 'csv.gz'
+            if os.path.join(path, f'{filename}.{extension}') not in os.listdir(path):
+                modeller(
+                    path = os.path.join(path, f'{filename}.{extension}'),
+                    landc = MP.habMap,
+                    dem = MP.elvMap,
+                    habs = taxon.habitatCodes(MP),
+                    dems = (taxon.elevation_lower, taxon.elevation_upper),
+                    maskRast = None,
+                    maskVect = mask,
+                    maskWhere = f"id_no = {taxon.taxonid} and season in ('{season}', 'resident')",
+                    area = MP.srfMap,
+                    sid = sid
+                    )
         #except Exception as e:
         #    print(f'ERROR: {taxon.scientific_name} ({taxon.taxonid}) {season} season: {e}')
         except Exception:

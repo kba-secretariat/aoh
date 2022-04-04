@@ -2,7 +2,7 @@ from osgeo import gdal
 import numpy
 import pandas
 import gzip
-from os import remove as os_remove
+import os
 
 
 def rasterArrayWindow(template, mask):
@@ -86,7 +86,7 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
     if sid is None:
         if area is None:
             outputDataset = gdal.GetDriverByName('GTiff').Create(
-                path,
+                f'{path}.part',
                 xsize = mask.RasterXSize,
                 ysize = mask.RasterYSize,
                 bands = 1,
@@ -95,7 +95,7 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
                 )
         else:
             outputDataset = gdal.GetDriverByName('GTiff').Create(
-                path,
+                f'{path}.part',
                 xsize = mask.RasterXSize,
                 ysize = mask.RasterYSize,
                 bands = 1,
@@ -149,6 +149,7 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
                 window['xsize'],
                 1
                 ).astype(int)
+        
         # process map or summary subset output
         if sid is None:
             # map output
@@ -170,6 +171,7 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
             #######################
             # Black Magic be here #
             #######################
+
             # mask loop inputs
             subSID   = subSID[subMask.astype(bool)]
             subLandc = subLandc[subMask.astype(bool)]
@@ -189,10 +191,12 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
                     )),
                     columns = ['sid', 'range', 'aoh']
                     ).to_csv(
-                        path,
+                        f'{path}.part',
                         mode = 'w' if subYOffset == 0 else 'a',
                         header = subYOffset == 0,
-                        index = False)
+                        index = False,
+                        compression='gzip'
+                        )
             
             # the others will be used to overwirte the summary arrays
             notDoneIndex = numpy.invert(doneIndex)
@@ -214,6 +218,8 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
     if sid is None:
         # Close output database
         outputDataset = None
+        os.rename(f'{path}.part', path)
+        return path
     else:
         # write final summarised output
         pandas.DataFrame(
@@ -223,9 +229,11 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
                 summaryAoh
                 )),
             columns = ['sid', 'range', 'aoh']
-            ).to_csv(path, mode = 'a', header = False, index = False)
-        # Compress
-        with open(path) as f_in:
-            with gzip.open(f'{path}.gz', 'wt') as f_out:
-                f_out.writelines(f_in)
-        os_remove(path)
+            ).to_csv(f'{path}.part', mode = 'a', header = False, index = False, compression='gzip')
+        ## Compress
+        #with open(f'{path}.tmp') as f_in:
+        #    with gzip.open(f'{path}.gz.tmp', 'wt') as f_out:
+        #        f_out.writelines(f_in)
+        os.rename(f'{path}.part', f'{path}')
+        #os.remove(f'{path}.tmp')
+        return f'{path}'

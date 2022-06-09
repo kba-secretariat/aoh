@@ -67,7 +67,7 @@ def modeller(
             )
 
 
-def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath = None, conKBA = None, area = None, sid = None, filename = None):
+def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath = None, conKBA = None, area = None, sid = None):
     """Automatically create a species model.
 
     Suitable for serial modelling using the IUCN API.
@@ -96,7 +96,6 @@ def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath 
             token (str): A valid IUCN API token.
             area (str): Optional. The file path to the area file.
             sid (str): Optional. The file path to the spatial id file.
-            filename (str): Optional. The name of the output file without extension.
     """
     # Get and clean taxon object
     if isinstance(species, iucn_modlib.Taxon):
@@ -159,14 +158,11 @@ def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath 
                 majorImportance = ('Yes', 'No'),
                 )
         try:
-            extension = 'tif' if sid is None else 'csv.gz'
-            if filename is None:
-                fullfilename = f'{species}_{season}.{extension}'
-            else:
-                fullfilename = f'{filename}.{extension}'
-            if fullfilename not in os.listdir(path):
+            filename = f"{species}_{season}.{'tif' if sid is None else 'csv.gz'}"
+            filepath = os.path.join(path, filename)
+            if filename not in os.listdir(path):
                 modeller(
-                    path = os.path.join(path, fullfilename),
+                    path = filepath,
                     landc = MP.habMap,
                     dem = MP.elvMap,
                     habs = taxon.habitatCodes(MP),

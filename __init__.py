@@ -159,12 +159,14 @@ def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath 
                 majorImportance = ('Yes', 'No'),
                 )
         try:
-            if filename is None:
-                filename = f'{species}_{season}'
             extension = 'tif' if sid is None else 'csv.gz'
-            if os.path.join(path, f'{filename}.{extension}') not in os.listdir(path):
+            if filename is None:
+                fullfilename = f'{species}_{season}.{extension}'
+            else:
+                fullfilename = f'{filename}.{extension}'
+            if fullfilename not in os.listdir(path):
                 modeller(
-                    path = os.path.join(path, f'{filename}.{extension}'),
+                    path = os.path.join(path, fullfilename),
                     landc = MP.habMap,
                     dem = MP.elvMap,
                     habs = taxon.habitatCodes(MP),
@@ -175,8 +177,6 @@ def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath 
                     area = MP.srfMap,
                     sid = sid
                     )
-        #except Exception as e:
-        #    print(f'ERROR: {taxon.scientific_name} ({taxon.taxonid}) {season} season: {e}')
         except Exception:
             traceback.print_exc()
 

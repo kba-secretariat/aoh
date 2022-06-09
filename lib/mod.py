@@ -1,7 +1,6 @@
 from osgeo import gdal
 import numpy
 import pandas
-import gzip
 import os
 
 from .helpers import gdal_open

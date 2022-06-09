@@ -2,8 +2,11 @@ import iucn_modlib
 import pandas
 import numpy
 import os
-import psycopg2
-import psycopg2.extras
+try:
+    import psycopg2
+    import psycopg2.extras
+except:
+    print('psycopg2 not found. Some functionalities may not be available.')
 
 
 def TaxonFactoryRedListAPI(

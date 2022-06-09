@@ -36,33 +36,35 @@ def modeller(
     # mask test
     if maskRast is None and maskVect is None:
         raise ValueError('at least one of maskRast or maskVect must be supplied')
-    else:
+
+    # In Windows we can't use NamedTemporaryFile, as you can't rewrite
+    # a file which is already open. Instead we create a temp dir to use
+    with tempfile.TemporaryDirectory() as tempdir:
+
         if maskRast is not None:
             mask = maskRast
         else:
             # get tmp maskfile address
-            maskTemp = tempfile.NamedTemporaryFile()
+            mask = os.path.join(tempdir, 'mask.tif')
             # write tmp maskfile
             lib.mask.makeMask(
                 rangeFile = maskVect,
                 template = landc,
                 maskWhere = maskWhere,
-                maskFile = maskTemp.name,
+                maskFile = mask,
                 compress = False)
-            mask = maskTemp.name
-    # run model
-    lib.mod.saveModel(
-        path = path,
-        landc = landc,
-        dem = dem,
-        mask = mask,
-        habs = habs,
-        dems = dems,
-        area = area,
-        sid = sid
-        )
-    # delete tmp maskfile if exists
-    maskTemp.close()
+
+        # run model
+        lib.mod.saveModel(
+            path = path,
+            landc = landc,
+            dem = dem,
+            mask = mask,
+            habs = habs,
+            dems = dems,
+            area = area,
+            sid = sid
+            )
 
 
 def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath = None, conKBA = None, area = None, sid = None, filename = None):

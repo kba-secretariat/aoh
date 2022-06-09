@@ -4,6 +4,8 @@ import pandas
 import gzip
 import os
 
+from .helpers import gdal_open
+
 
 def rasterArrayWindow(template, mask):
     ''' return a template's window parameters according to a raster mask
@@ -30,8 +32,9 @@ def rasterArrayWindow(template, mask):
             }
     '''
     # open file GeoTransforms
-    tGT = gdal.Open(template, gdal.GA_ReadOnly).GetGeoTransform()
-    mGT = gdal.Open(mask, gdal.GA_ReadOnly).GetGeoTransform()
+    tGT = gdal_open(template, gdal.GA_ReadOnly).GetGeoTransform()
+    mask_dataset = gdal_open(mask, gdal.GA_ReadOnly)
+    mGT = mask_dataset.GetGeoTransform()
     # test resolutions
     if tGT[1] != mGT[1] or tGT[5] != mGT[5]:
         raise Exception('X and/or Y resolution mismatch')
@@ -40,8 +43,8 @@ def rasterArrayWindow(template, mask):
     output = {
         'xoff':  (mGT[0] - tGT[0]) / tGT[1],
         'yoff':  (mGT[3] - tGT[3]) / tGT[5],
-        'xsize': gdal.Open(mask, gdal.GA_ReadOnly).RasterXSize,
-        'ysize': gdal.Open(mask, gdal.GA_ReadOnly).RasterYSize
+        'xsize': mask_dataset.RasterXSize,
+        'ysize': mask_dataset.RasterYSize
         }
     # return
     return output
@@ -70,17 +73,17 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
     # Get overlap window
     window = rasterArrayWindow(landc, mask)
     # Open input layers
-    landc = gdal.Open(landc, gdal.GA_ReadOnly)
+    landc = gdal_open(landc, gdal.GA_ReadOnly)
     landcBand = landc.GetRasterBand(1)
-    dem   = gdal.Open(dem,   gdal.GA_ReadOnly)
+    dem   = gdal_open(dem,   gdal.GA_ReadOnly)
     demBand = dem.GetRasterBand(1)
-    mask  = gdal.Open(mask,  gdal.GA_ReadOnly)
+    mask  = gdal_open(mask,  gdal.GA_ReadOnly)
     maskBand = mask.GetRasterBand(1)
     if area is not None:
-        area  = gdal.Open(area,  gdal.GA_ReadOnly)
+        area  = gdal_open(area,  gdal.GA_ReadOnly)
         areaBand = area.GetRasterBand(1)
     if sid is not None:
-        sid  = gdal.Open(sid,  gdal.GA_ReadOnly)
+        sid  = gdal_open(sid,  gdal.GA_ReadOnly)
         sidBand = sid.GetRasterBand(1)
     # Initialize output raster
     if sid is None:

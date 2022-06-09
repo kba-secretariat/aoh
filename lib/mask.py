@@ -1,7 +1,7 @@
 from osgeo import gdal
-from osgeo import ogr
 from math import floor, ceil
 
+from .helpers import gdal_open, ogr_open
 
 def layerExtents(layer):
     layer.ResetReading()
@@ -96,9 +96,9 @@ def makeMask(rangeFile, template, maskWhere, maskFile, compress = False):
         )
     '''
     # open raster layer for reading
-    template = gdal.Open(template, gdal.GA_ReadOnly)
+    template = gdal_open(template, gdal.GA_ReadOnly)
     # open vector layer and set layer filter
-    src = ogr.Open(rangeFile, 0)
+    src = ogr_open(rangeFile, 0)
     maskLayer = src.GetLayer()
     maskLayer.SetAttributeFilter(maskWhere)
     # extents and offsets

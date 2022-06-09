@@ -1,5 +1,4 @@
-from osgeo import ogr
-
+from .helpers import ogr_open
 
 def habitatSeasonality(taxon):
     # setup
@@ -34,7 +33,7 @@ def habitatSeasonality(taxon):
 
 def rangeSeasonality(rangeFile, taxonid):
     # setup
-    src = ogr.Open(rangeFile, 0)
+    src = ogr_open(rangeFile, 0)
     lyr = src.GetLayer()
     lyr.SetAttributeFilter(f'id_no = {taxonid}')
     rSeasons = [

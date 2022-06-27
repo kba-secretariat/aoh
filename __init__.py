@@ -67,7 +67,19 @@ def modeller(
             )
 
 
-def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath = None, conKBA = None, area = None, sid = None):
+def serialModeller4KBA(
+        species,
+        path,
+        landc,
+        dem,
+        mask,
+        token = None,
+        batchPath = None,
+        conKBA = None,
+        area = None,
+        sid = None,
+        translator=iucn_modlib.translator.toESACCI
+        ):
     """Automatically create a species model.
 
     Suitable for serial modelling using the IUCN API.
@@ -130,7 +142,7 @@ def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath 
         if season == 'resident':
             MP = iucn_modlib.ModelParameters(
                 habMap = landc,
-                translator = iucn_modlib.translator.toESACCI,
+                translator = translator,
                 elvMap = dem,
                 srfMap = area,
                 season = ('Resident', 'Seasonal Occurrence Unknown'),
@@ -140,7 +152,7 @@ def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath 
         elif season == 'breeding':
             MP = iucn_modlib.ModelParameters(
                 habMap = landc,
-                translator = iucn_modlib.translator.toESACCI,
+                translator = translator,
                 elvMap = dem,
                 srfMap = area,
                 season = ('Resident', 'Breeding Season', 'Seasonal Occurrence Unknown'),
@@ -150,7 +162,7 @@ def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath 
         elif season == 'nonbreeding':
             MP = iucn_modlib.ModelParameters(
                 habMap = landc,
-                translator = iucn_modlib.translator.toESACCI,
+                translator = translator,
                 elvMap = dem,
                 srfMap = area,
                 season = ('Resident', 'Non-Breeding Season', 'Seasonal Occurrence Unknown'),

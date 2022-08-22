@@ -1,7 +1,11 @@
 import aoh
-import iucn_modlib_dev as iucn_modlib
 import os
 import traceback
+try:
+    import iucn_modlib
+except:
+    import warnings
+    warnings.warn("Package 'iucn_modlib' not found. Some apps may not work.")
 
 def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath = None, conKBA = None, area = None, sid = None, filename = None):
     """Automatically create a species model.

@@ -29,9 +29,17 @@ before_script:
   - pip install virtualenv
   - virtualenv venv
   - source venv/bin/activate
-  # The pygdal version needs to be compatible with the OS gdal version.
-  # It is not backwards-compatible, so installing the latest version won't work.
-  # Versions need to be the same, but pygdal goes to one finer sub-version.
+  # Ideally gdal would be used, but can give issues with installation,
+  # particularly in virtual environments. The following have been tried but
+  # don't work. Note that the gdal package needs to be identical to the OS
+  # version. It is not backwards-compatible, so installing the latest version
+  # won't work.
+  # I tried the following but they don't work.
+  # - pip install gdal
+  # - pip install gdal==`gdal-config --version`
+  # A suitable alternative is to use the pygdal package. The pygdal version also
+  # needs to be compatible with the OS gdal version, but pygdal goes to one
+  # finer sub-version.
   # E.g. gdal==3.2.2 -> pygdal==3.2.2.1 or pygdal==3.2.2.2 etc. 
   # I tried the following but they didn't work.
   # - pip install pygdal

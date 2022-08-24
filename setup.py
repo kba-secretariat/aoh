@@ -23,5 +23,5 @@ setuptools.setup(
     install_requires=['pygdal'],
     extras_require={
         'test': ['pytest'],
-        'apps': ['git+https://gitlab.com/daniele.baisero/iucn-modlib@develop', 'pandas']}
+        'apps': ['iucn_modlib @ git+https://gitlab.com/daniele.baisero/iucn-modlib', 'pandas']}
     )

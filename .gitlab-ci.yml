@@ -30,23 +30,17 @@ before_script:
   - virtualenv venv
   - source venv/bin/activate
   # Ideally gdal would be used, but can give issues with installation,
-  # particularly in virtual environments. The following have been tried but
-  # don't work. Note that the gdal package needs to be identical to the OS
+  # particularly in virtual environments. An alternative is to use pygdal.
+  # Note that the gdal package needs to be identical to the OS
   # version. It is not backwards-compatible, so installing the latest version
   # won't work.
-  # I tried the following but they don't work.
-  # - pip install gdal
-  # - pip install gdal==`gdal-config --version`
-  # A suitable alternative is to use the pygdal package. The pygdal version also
-  # needs to be compatible with the OS gdal version, but pygdal goes to one
-  # finer sub-version.
-  # E.g. gdal==3.2.2 -> pygdal==3.2.2.1 or pygdal==3.2.2.2 etc. 
-  # I tried the following but they didn't work.
-  # - pip install pygdal
-  # - pip install pygdal==`gdal-config --version`
-  # - pip install pygdal==`gdal-config --version`.*
-  # The following works.
-  - pip install "pygdal>=`gdal-config --version`.0,<=`gdal-config --version`.999"
+  # Setuptools currently needs to be downgraded to fix an installation bug
+  - pip install setuptools==58.0.0
+  # numpy also needs to explicitly be installed to allow arrays in gdal
+  - pip install numpy
+  - pip install gdal==`gdal-config --version`
+  # A pygdal alternative install line is here.
+  #- pip install "pygdal>=`gdal-config --version`.0,<=`gdal-config --version`.999"
   - pip install -r requirements.txt
 
 test:

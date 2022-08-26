@@ -114,7 +114,6 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
         summaryAoh   = numpy.array([], dtype = float)
     # Row loop
     for subYOffset in range(mask.RasterYSize):
-        #print(f'Row {subYOffset +1} of {mask.RasterYSize}')
         subLandc = numpy.isin(
             landcBand.ReadAsArray(
                 window['xoff'],
@@ -175,21 +174,31 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
             #######################
 
             # mask loop inputs
-            subSID   = subSID[subMask.astype(bool)]
-            subLandc = subLandc[subMask.astype(bool)]
-            subDem   = subDem[subMask.astype(bool)]
-            subArea  = subArea[subMask.astype(bool)]
+            #subSID   = subSID[subMask.astype(bool)]                                                # sid-fix commented for option 1
+            #subLandc = subLandc[subMask.astype(bool)]                                              # sid-fix commented for option 1
+            #subDem   = subDem[subMask.astype(bool)]                                                # sid-fix commented for option 1
+            #subArea  = subArea[subMask.astype(bool)]                                               # sid-fix commented for option 1
 
-            # find the index of summaryKeys values that DO NOT APPEAR in subSID.
-            doneIndex = numpy.isin(summaryKeys, subSID, assume_unique = False, invert = True)
+            # Find the index of summaryKeys values that appear in subSID (not
+            # done), and those that can be written (done and with data).
+            #
+            # Values in summaryKeys are keys already scanned.
+            # Values in subSID are new scanned keys.
+            # Some ranges (masks) may be disjunct, meaning that if keys are
+            # masked on the range, they may reappear down the line.
+            # Two solutions:
+            #     - do not mask inputs; mask the summaryRange summaryAoh appends
+            #     - reconcile the tar.gz after creation.
+            notDoneIndex = numpy.isin(summaryKeys, subSID, assume_unique = False)
+            toWriteIndex = numpy.logical_and(numpy.invert(notDoneIndex), summaryRange>0.0)
 
             # these Keys, Ranges and Aoh will be assumed to be completely
-            # summarized and written to disk.
+            # summarized (and with data) and written to disk.
             pandas.DataFrame(
                 list(zip(
-                    summaryKeys[doneIndex],
-                    summaryRange[doneIndex],
-                    summaryAoh[doneIndex]
+                    summaryKeys[toWriteIndex],
+                    summaryRange[toWriteIndex],
+                    summaryAoh[toWriteIndex]
                     )),
                     columns = ['sid', 'range', 'aoh']
                     ).to_csv(
@@ -201,17 +210,19 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
                         )
             
             # the others will be used to overwirte the summary arrays
-            notDoneIndex = numpy.invert(doneIndex)
             summaryKeys  = summaryKeys[notDoneIndex]
             summaryRange = summaryRange[notDoneIndex]
             summaryAoh   = summaryAoh[notDoneIndex]
 
             # extend summaryKeys with the arrays from the loop
             summaryKeys  = numpy.append(summaryKeys, subSID)
-            summaryRange = numpy.append(summaryRange, subArea)
-            summaryAoh   = numpy.append(summaryAoh, (subArea * subLandc * subDem))
+            #summaryRange = numpy.append(summaryRange, subArea)                                     # sid-fix commented for option 1
+            #summaryAoh   = numpy.append(summaryAoh, (subArea * subLandc * subDem))                 # sid-fix commented for option 1
+            summaryRange = numpy.append(summaryRange, (subArea * subMask))                          # sid-fix written for option 1
+            summaryAoh   = numpy.append(summaryAoh, (subArea * subLandc * subDem * subMask))        # sid-fix written for option 1
 
             # summarise Keys, Range and Aoh
+            # summaryIndex keeps everything in order
             summaryKeys, summaryIndex = numpy.unique(summaryKeys, return_inverse=True)
             summaryRange = numpy.bincount(summaryIndex, summaryRange)
             summaryAoh   = numpy.bincount(summaryIndex, summaryAoh)
@@ -226,9 +237,12 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
         # write final summarised output
         pandas.DataFrame(
             list(zip(
-                summaryKeys,
-                summaryRange,
-                summaryAoh
+                #summaryKeys[summaryRange>0.0],                                                     # sid-fix commented for option 1
+                #summaryRange[summaryRange>0.0],                                                    # sid-fix commented for option 1
+                #summaryAoh[summaryRange>0.0]                                                       # sid-fix commented for option 1
+                summaryKeys[summaryRange>0.0],                                                      # sid-fix written for option 1
+                summaryRange[summaryRange>0.0],                                                     # sid-fix written for option 1
+                summaryAoh[summaryRange>0.0]                                                        # sid-fix written for option 1
                 )),
             columns = ['sid', 'range', 'aoh']
             ).to_csv(f'{path}.part', mode = 'a', header = False, index = False, compression='gzip')

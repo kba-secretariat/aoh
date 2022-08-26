@@ -20,7 +20,7 @@ setuptools.setup(
         "Operating System :: OS Independent",
     ],
     python_requires='>=3.8',
-    install_requires=['pygdal'],
+    install_requires=['gdal'],
     extras_require={
         'test': ['pytest'],
         'apps': ['iucn_modlib @ git+https://gitlab.com/daniele.baisero/iucn-modlib', 'pandas']}

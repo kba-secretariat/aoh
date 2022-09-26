@@ -59,7 +59,7 @@ def modeller(
                 compress = False)
 
         # run model
-        lib.mod.saveModel(
+        output = lib.mod.saveModel(
             path = path,
             landc = landc,
             dem = dem,
@@ -70,6 +70,10 @@ def modeller(
             sid = sid,
             return_sum = return_sum
             )
+        
+    if return_sum:
+        return output
+
 
 
 # HIC SVNT DRACONES

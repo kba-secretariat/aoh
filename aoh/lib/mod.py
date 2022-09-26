@@ -49,7 +49,7 @@ def rasterArrayWindow(template, mask):
     return output
 
 
-def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
+def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None, return_sum = False):
     '''Writes a model output to file
     
         Parameters:
@@ -65,6 +65,10 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
             sid (str): path to the spatial id file. Requires the area parameter.
                 If supplied, a summary output file that matches id values to the
                 total area per id will be returned.
+            return_sum (bool): Optional. If true the function will return the
+                output's sum, independently of where the output was written.
+                Write to /dev/null to only obtain the sum. For sid runs, the AOH
+                sum will be returned.
     '''
     # Tests
     if sid is not None and area is None:
@@ -84,6 +88,9 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
     if sid is not None:
         sid  = gdal_open(sid,  gdal.GA_ReadOnly)
         sidBand = sid.GetRasterBand(1)
+    # Initialize the output sum if requested
+    if return_sum:
+        outputSum = 0
     # Initialize output raster
     if sid is None:
         if area is None:
@@ -149,23 +156,22 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
                 window['yoff']+subYOffset,
                 window['xsize'],
                 1
-                ).astype(int)
-        
+                ).astype(int) 
+
         # process map or summary subset output
         if sid is None:
             # map output
             if area is not None:
-                outputBand.WriteArray(
-                    subLandc * subDem * subArea * subMask,
-                    xoff = 0,
-                    yoff = subYOffset
-                    )
+                outputArray = subLandc * subDem * subArea * subMask
             else:
-                outputBand.WriteArray(
-                    subLandc * subDem * subMask,
+                outputArray = subLandc * subDem * subMask
+            outputBand.WriteArray(
+                    outputArray,
                     xoff = 0,
                     yoff = subYOffset
                     )
+            if return_sum:
+                outputSum += numpy.sum(outputArray)
         else:
             # compact line
 
@@ -173,22 +179,20 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
             # Black Magic be here #
             #######################
 
-            # mask loop inputs
-            #subSID   = subSID[subMask.astype(bool)]                                                # sid-fix commented for option 1
-            #subLandc = subLandc[subMask.astype(bool)]                                              # sid-fix commented for option 1
-            #subDem   = subDem[subMask.astype(bool)]                                                # sid-fix commented for option 1
-            #subArea  = subArea[subMask.astype(bool)]                                               # sid-fix commented for option 1
-
             # Find the index of summaryKeys values that appear in subSID (not
-            # done), and those that can be written (done and with data).
+            # yet completed), and those that can be written (completed and with
+            # data).
             #
             # Values in summaryKeys are keys already scanned.
             # Values in subSID are new scanned keys.
             # Some ranges (masks) may be disjunct, meaning that if keys are
             # masked on the range, they may reappear down the line.
             # Two solutions:
-            #     - do not mask inputs; mask the summaryRange summaryAoh appends
-            #     - reconcile the tar.gz after creation.
+            #     - do not mask inputs - This has been adopted
+            #           mask the summaryRange summaryAoh appends by selecting
+            #           where summaryRange>0.0
+            #     - reconcile
+            #           reconcile the tar.gz after creation.
             notDoneIndex = numpy.isin(summaryKeys, subSID, assume_unique = False)
             toWriteIndex = numpy.logical_and(numpy.invert(notDoneIndex), summaryRange>0.0)
 
@@ -208,6 +212,8 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
                         index = False,
                         compression='gzip'
                         )
+            if return_sum:
+                outputSum += numpy.sum(summaryAoh[toWriteIndex])
             
             # the others will be used to overwirte the summary arrays
             summaryKeys  = summaryKeys[notDoneIndex]
@@ -216,10 +222,8 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
 
             # extend summaryKeys with the arrays from the loop
             summaryKeys  = numpy.append(summaryKeys, subSID)
-            #summaryRange = numpy.append(summaryRange, subArea)                                     # sid-fix commented for option 1
-            #summaryAoh   = numpy.append(summaryAoh, (subArea * subLandc * subDem))                 # sid-fix commented for option 1
-            summaryRange = numpy.append(summaryRange, (subArea * subMask))                          # sid-fix written for option 1
-            summaryAoh   = numpy.append(summaryAoh, (subArea * subLandc * subDem * subMask))        # sid-fix written for option 1
+            summaryRange = numpy.append(summaryRange, (subArea * subMask))
+            summaryAoh   = numpy.append(summaryAoh, (subArea * subLandc * subDem * subMask))
 
             # summarise Keys, Range and Aoh
             # summaryIndex keeps everything in order
@@ -232,24 +236,23 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None):
         # Close output database
         outputDataset = None
         os.rename(f'{path}.part', path)
-        return path
+        if return_sum:
+            return outputSum
+        else:
+            return path
     else:
         # write final summarised output
         pandas.DataFrame(
             list(zip(
-                #summaryKeys[summaryRange>0.0],                                                     # sid-fix commented for option 1
-                #summaryRange[summaryRange>0.0],                                                    # sid-fix commented for option 1
-                #summaryAoh[summaryRange>0.0]                                                       # sid-fix commented for option 1
-                summaryKeys[summaryRange>0.0],                                                      # sid-fix written for option 1
-                summaryRange[summaryRange>0.0],                                                     # sid-fix written for option 1
-                summaryAoh[summaryRange>0.0]                                                        # sid-fix written for option 1
+                summaryKeys[summaryRange>0.0],
+                summaryRange[summaryRange>0.0],
+                summaryAoh[summaryRange>0.0]
                 )),
             columns = ['sid', 'range', 'aoh']
             ).to_csv(f'{path}.part', mode = 'a', header = False, index = False, compression='gzip')
-        ## Compress
-        #with open(f'{path}.tmp') as f_in:
-        #    with gzip.open(f'{path}.gz.tmp', 'wt') as f_out:
-        #        f_out.writelines(f_in)
-        os.rename(f'{path}.part', f'{path}')
-        #os.remove(f'{path}.tmp')
-        return f'{path}'
+        os.rename(f'{path}.part', path)
+        if return_sum:
+            outputSum += numpy.sum(summaryAoh[summaryAoh>0.0])
+            return outputSum
+        else:
+            return path

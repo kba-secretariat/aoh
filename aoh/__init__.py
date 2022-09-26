@@ -15,7 +15,8 @@ def modeller(
     maskVect = None,
     maskWhere = None,
     area = None,
-    sid = None):
+    sid = None,
+    return_sum = False):
     """Model a single species
 
     if sid is provided, a summary csv file is provided. This is mainly for KBA use.
@@ -31,6 +32,10 @@ def modeller(
                 if this is a vector file.
             area (str): Optional. The path to the area file.
             sid (str): Optional. The path to the spatial id file.
+            return_sum (bool): Optional. If true the function will return the
+                output's sum, independently of where the output was written.
+                Write to /dev/null to only obtain the sum. For sid runs, the AOH
+                sum will be returned.
     """
     # mask test
     if maskRast is None and maskVect is None:
@@ -62,7 +67,8 @@ def modeller(
             habs = habs,
             dems = dems,
             area = area,
-            sid = sid
+            sid = sid,
+            return_sum = return_sum
             )
 
 

@@ -17,7 +17,7 @@ def test_modeller_dummy():
 
 
 def test_modeller_x10():
-    assert = aoh.modeller(
+    assert aoh.modeller(
         path     = 'tests/data/output_x10.tif',
         landc    = 'tests/data/landcover_tile_x10.tif',
         dem      = 'tests/data/dem_tile_x10.tif',

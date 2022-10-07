@@ -31,10 +31,12 @@ import aoh
 
 # The modeller can be used to create binary models.
 # The paths to the output file, the landcover file, and the elevation file are always needed.
-# The species' mask is also always needed, but can come in two ways: a binary raster mask, or a vector file AND sql filters.
+# The species' mask is also always needed, but can come in two ways: a binary raster mask,
+# or a vector file AND sql filters.
 
-# All the raster files, where provided, are assumed to have the same extent and resolution, so that all pixels aligned.
-# Future updates will remove the same extent requirement, but all raster maps will still be assumed to have the same resolutions and pixels aligned.
+# All the raster files, where provided, are assumed to have the same extent and resolution,
+# so that all pixels aligned. Future updates will remove the same extent requirement,
+# but all raster maps will still be assumed to have the same resolutions and pixels aligned.
 
 # Run a model with a species' raster mask
 aoh.modeller(
@@ -67,7 +69,9 @@ aoh.modeller(
     )
 
 
-# If the additional area raster file is included, the output will not be binary, but each suitable pixel will contain the pixel area. This will allow you to simply add all pixel values in an area of interest to have the local AOH.
+# If the additional area raster file is included, the output will not be binary,
+# but each suitable pixel will contain the pixel area. This will allow you to
+# simply add all pixel values in an area of interest to have the local AOH.
 aoh.modeller(
     path       = '/path/to/output_file.tif',
     landc      = '/path/to/landcover_file.tif',
@@ -83,8 +87,13 @@ aoh.modeller(
     )
 
 
-# The sid (spatial ID) parameter allows you to include a raster file that divides the whole region into study units with unique integer values. If this is provided, the written path file will not be a raster, but a csv file (gzipped) indexed by each unique value in the sid file. Two values will be included in the csv file: range and aoh. Range will be the sum of areas covered by the mask within each spatial id feature, while aoh will be the sum of AOH within each spatial id feature.
-# The use of sid requires the area file to be provided.
+# The sid (spatial ID) parameter allows you to include a raster file that divides
+# the whole region into study units with unique integer values. If this is provided,
+# the written path file will not be a raster, but a csv file (gzipped) indexed
+# by each unique value in the sid file. Two values will be included in the csv
+# file: range and aoh. Range will be the sum of areas covered by the mask within
+# each spatial id feature, while aoh will be the sum of AOH within each spatial
+# id feature. The use of sid requires the area file to be provided.
 aoh.modeller(                                                           
     path       = '/path/to/output_file.tif',
     landc      = '/path/to/landcover_file.tif',
@@ -100,7 +109,9 @@ aoh.modeller(
     )
 
 
-# Independently of which run-method is applied, the return_sum parameter can be set to True. This will make the function also return the total area identified as suitable (number of suitable pixels, or total AOH).
+# Independently of which run-method is applied, the return_sum parameter can be
+# set to True. This will make the function also return the total area identified
+# as suitable (number of suitable pixels, or total AOH).
 total_area = aoh.modeller(
     path       = '/path/to/output_file.tif',
     landc      = '/path/to/landcover_file.tif',

@@ -3,9 +3,12 @@ import setuptools
 with open("README.md", "r", encoding="utf-8") as fh:
     long_description = fh.read()
 
+with open("LICENSE.txt", "r", encoding="utf-8") as fh:
+    license = fh.read()
+
 setuptools.setup(
     name="sat",
-    version="0.0.1",
+    version="0.1",
     author="Daniele Baisero",
     author_email="daniele.baisero@gmail.com",
     description="A package to for AOH model development",
@@ -13,7 +16,7 @@ setuptools.setup(
     long_description_content_type="text/markdown",
     url="https://gitlab.com/daniele.baisero/aoh",
     packages=setuptools.find_packages(),
-    license="ISC",
+    license=license,
     classifiers=[
         "Programming Language :: Python :: 3",
         "License :: ISC",

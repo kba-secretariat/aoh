@@ -1,7 +1,6 @@
-from osgeo import gdal
+from osgeo import gdal, ogr
 from math import floor, ceil
 
-from .helpers import gdal_open, ogr_open
 
 def layerExtents(layer):
     layer.ResetReading()
@@ -48,6 +47,9 @@ def getXYcellPar(raster, vectorExtents, xy):
         X offset is counted from left to right. The first column is at offset 0.
         Y offset is counted from top to bottom. The first row is at offset 0.
     '''
+    # in x, values go from low to high:  1 ->  2
+    # in y, values go from high to low: -1 -> -2
+    # so invert them to perform calculations, and re-invert them in return
     if xy in ('x', 'X'):
         rStart = raster.GetGeoTransform()[0] # left of raster
         vStart = vectorExtents['xMin']       # left of vector
@@ -58,57 +60,73 @@ def getXYcellPar(raster, vectorExtents, xy):
         vStart = -vectorExtents['yMax']       # top of vector (inverted)
         vEnd   = -vectorExtents['yMin']       # bottom of the vector (inverted)
         rStep  = -raster.GetGeoTransform()[5] # y resolution (inverted)
+    #if xy in ('x', 'X'):
+    #    rStart = raster.GetGeoTransform()[0] # left of raster
+    #    rEnd   = raster.GetGeoTransform()[0] + (raster.GetGeoTransform()[1] * raster.RasterXSize)
+    #    vStart = max(vectorExtents['xMin'], rStart) # left of vector but in raster
+    #    vEnd   = min(vectorExtents['xMax'], rEnd)   # right of vector but in raster
+    #    rStep  = raster.GetGeoTransform()[1] # x resolution
+    #elif xy in ('y', 'Y'):
+    #    rStart = -raster.GetGeoTransform()[3] # top of raster (inverted)
+    #    rEnd   = -raster.GetGeoTransform()[0] + (-raster.GetGeoTransform()[5] * raster.RasterYSize)
+    #    vStart = max(-vectorExtents['yMax'], rStart) # top of vector (inverted) but in raster
+    #    vEnd   = min(-vectorExtents['yMin'], rEnd)   # bottom of the vector (inverted) but in raster
+    #    rStep  = -raster.GetGeoTransform()[5] # y resolution (inverted)
     # calculations
     cellStart = rStart + (rStep * floor((vStart - rStart) / rStep))
     cellEnd   = rStart + (rStep *  ceil((vEnd   - rStart) / rStep))
-    cellReadSize   = floor((cellEnd - cellStart) / rStep)
+    cellReadSize   = ceil((cellEnd - cellStart) / rStep)
     cellReadOffset = floor((cellStart - rStart) / rStep)
     # return
     if xy in ('x', 'X'):
         return {
-            'offsetCoord':cellStart,         # cell-rounded start coordinates of overlap
-            'resolution':rStep,              # cell resolution
-            'cellReadOffset':cellReadOffset, # template read offset in cells,
-            'cellReadSize':cellReadSize      # template read size in cells
+            'offsetCoord'    : cellStart,      # cell-rounded start coordinates of overlap
+            'resolution'     : rStep,          # cell resolution
+            'cellReadOffset' : cellReadOffset, # template read offset in cells,
+            'cellReadSize'   : cellReadSize    # template read size in cells
             }
     elif xy in ('y', 'Y'):
         return {
-            'offsetCoord':-cellStart,         # cell-rounded start coordinates of overlap
-            'resolution':-rStep,              # cell resolution
-            'cellReadOffset':-cellReadOffset, # template read offset in cells,
-            'cellReadSize':cellReadSize      # template read size in cells
+            'offsetCoord'    : -cellStart,      # cell-rounded start coordinates of overlap
+            'resolution'     : -rStep,          # cell resolution
+            'cellReadOffset' : -cellReadOffset, # template read offset in cells,
+            'cellReadSize'   :  cellReadSize    # template read size in cells (do not invert)
             }
     else:
         raise ValueError('xy must be one of x y X Y')
 
 
-def makeMask(rangeFile, template, maskWhere, maskFile, compress = False):
+def make_mask(input_vector, output_raster, template, mask_where=None, compress = False):
     '''Make a raster mask file that aligns with the raster template
+
+    mask_where must be a sql filter such as
+    "presence in (1,2) and origin = 1 and seasonal in (1,2)"
 
     This script is about 10x faster than
     gdal.Warp(
-        maskFile,
+        output_raster,
         template,
-        cutlineDSName = rangeFile,
+        cutlineDSName = input_vector,
         cutlineWhere = maskWhere,
         cropToCutline = True,
         options=["ALL_TOUCHED=TRUE","NBITS=1"]
         )
     '''
     # open raster layer for reading
-    template = gdal_open(template, gdal.GA_ReadOnly)
+    template = gdal.Open(template, gdal.GA_ReadOnly)
     # open vector layer and set layer filter
-    src = ogr_open(rangeFile, 0)
-    maskLayer = src.GetLayer()
-    maskLayer.SetAttributeFilter(maskWhere)
+    src = ogr.Open(input_vector, 0)
+    mask_layer = src.GetLayer()
+    if mask_where:
+        mask_layer.SetAttributeFilter(mask_where)
     # extents and offsets
-    vExtents = layerExtents(maskLayer) # [Xmin, Xmax, Ymin, Ymax]
+    vExtents = layerExtents(mask_layer) # [Xmin, Xmax, Ymin, Ymax]
     xCellPars = getXYcellPar(template, vExtents, xy='X')
     yCellPars = getXYcellPar(template, vExtents, xy='Y')
     # Initialize output raster
     opts = ['NBITS=1', 'COMPRESS=LZW'] if compress else ['NBITS=1']
     outputDataset = gdal.GetDriverByName('GTiff').Create(
-                       maskFile,
+                       output_raster,
                        xCellPars['cellReadSize'],
                        yCellPars['cellReadSize'],
                        1,
@@ -119,5 +137,5 @@ def makeMask(rangeFile, template, maskWhere, maskFile, compress = False):
         ))
     outputDataset.SetProjection(template.GetProjection())
     ## Rasterize filtered layer
-    gdal.RasterizeLayer(outputDataset, [1], maskLayer, burn_values=[1],
+    gdal.RasterizeLayer(outputDataset, [1], mask_layer, burn_values=[1],
         options=["ALL_TOUCHED=TRUE"])

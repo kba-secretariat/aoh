@@ -8,7 +8,11 @@ except:
     import warnings
     warnings.warn("Package 'iucn_modlib' not found. Some apps may not work.")
 
-def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath = None, conKBA = None, area = None, sid = None, filename = None):
+def serialModeller4KBA(
+        species, path, landc, dem, mask,
+        token = None, batchPath = None, conKBA = None,
+        area = None, sid = None, filename = None, overwrite = False
+        ):
     """Automatically create a species model.
 
     Suitable for serial modelling using the IUCN API.
@@ -55,7 +59,7 @@ def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath 
                 user = conKBA["user"],
                 password = conKBA["password"]
                 )
-        taxon = iucn_modlib.TaxonFactoryKBA(species, conKBA, fixElevation=True, fixHabitats=True)
+        taxon = iucn_modlib.TaxonFactoryKBADB(species, conKBA, fixElevation=True, fixHabitats=True)
     else:
         raise Exception('at least one of token, batchPath or conKBA must be provided')
     # Find if species is resident or seasonal
@@ -80,7 +84,7 @@ def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath 
             if filename is None:
                 filename = f"{species}_{season}.{'tif' if sid is None else 'csv.gz'}"
             filepath = os.path.join(path, filename)
-            if filename not in os.listdir(path):
+            if overwrite or filename not in os.listdir(path):
                 aoh.modeller(
                     path = filepath,
                     landc = landc,
@@ -95,3 +99,8 @@ def serialModeller4KBA(species, path, landc, dem, mask, token = None, batchPath 
                     )
         except Exception:
             traceback.print_exc()
+
+import redlistapi
+from redlistapi import spatial
+
+

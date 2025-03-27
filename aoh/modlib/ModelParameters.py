@@ -9,6 +9,12 @@ from geojson import GeoJSON # for some reason is needed externally
 from ..lib.mask import make_mask
 import warnings
 
+# Setup GeoJSON max object size in MB (default = 200).
+# From GDAL >= 3.5.2 value can be set to 0 for unlimited.
+#gdal.SetConfigOption('OGR_GEOJSON_MAX_OBJ_SIZE', '5000')
+# But in this implementation we are using GeoJSON directly? So using os variable
+os.environ["OGR_GEOJSON_MAX_OBJ_SIZE"] = "5000"
+
 
 @dataclass
 class _ModelLayer:
@@ -32,6 +38,7 @@ class RasterLayer(_ModelLayer):
     treatment: str
     values   : Optional[List[Union[int, float]]] = field(default_factory=list)
     type     : str = 'raster'
+    allow_empty_discrete : bool = False
 
     def __post_init__(self):
         valid_treatments = ('template', 'discrete', 'interval', 'mask', 'weight')
@@ -47,7 +54,7 @@ class RasterLayer(_ModelLayer):
                      )
 
         if self.treatment == 'discrete':
-            if not self.values:
+            if not self.values and not self.allow_empty_discrete:
                 raise ValueError(f"{self.name}: values must be provided with '{self.treatment}' treatment")
 
         if self.treatment == 'interval':

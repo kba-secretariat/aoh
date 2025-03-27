@@ -1,11 +1,16 @@
 import aoh
 import os
+import traceback
 
 from   datetime import datetime
 import redlistapi
 from   redlistapi import spatial
 import geojson
-from osgeo import ogr
+from osgeo import ogr, gdal
+
+# Setup GeoJSON max object size in MB (default = 200).
+# From GDAL >= 3.5.2 value can be set to 0 for unlimited.
+gdal.SetConfigOption('OGR_GEOJSON_MAX_OBJ_SIZE', '5000')
 
 class kba_model_factory:
     def __init__(
@@ -15,16 +20,18 @@ class kba_model_factory:
             habitat_map,
             translator,
             elevation_map,
-            area_layer,
-            sid_layer,
             output_folder,
+            area_layer = None,
+            sid_layer = None,
             output_name_prefix = None,
-            output_name_by = 'assid',
+            output_name_by = ['taxid','assid'],
             file_exists_behaviour = 'error',
-            ranges = None
+            iucn_ranges = None,
+            kba_ranges = None
             ):
         self.token          = token
-        self.ranges         = ranges
+        self.iucn_ranges    = iucn_ranges
+        self.kba_ranges     = kba_ranges
         self.template       = template
         self.habitat_map    = habitat_map
         self.translator     = translator
@@ -38,217 +45,402 @@ class kba_model_factory:
         self.setup()
 
     def setup(self):
-        self.assessment_factory = redlistapi.AssessmentFactory(token=self.token)
+        # setup and modify assessment_factory if needed
+        self.assessment_factory = redlistapi.AssessmentFactory
+        self.assessment_factory = self.assessment_factory(token=self.token)
 
-    def get_model_seasons(self, assessment:redlistapi.Assessment):
-        '''get a list of seasons that can be modeled for assessment
-        
-        Accounts separately for range and habitat seasons, and then calculates
-        the overall combinations
-        '''
-        # range seasons
-        range_seasons = {
-            f['properties']['season']
-            for f in assessment.ranges_kba['features']
-            }
-        # evaluate combinations
-        if len(range_seasons) == 3 or (len(range_seasons) == 2 and 'resident' in range_seasons):
-            range_seasons = {'breeding', 'nonbreeding'}
-
-        # habitat seasons
-        habitat_seasons = set()
-        # only account for for translateable habitats 
-        habitats = assessment.assessment['habitats']
-        if self.translator:
-            habitats = [h for h in habitats if self.translator([h['code'].replace('_','.')])]        
-        # habitat breeding season
-        if any([
-                (h['season'] or 'Seasonal Occurrence Unknown') in ('Breeding Season')
-            and (h['suitability'] or 'Unknown') in ('Suitable', 'Unknown')
-            for h in habitats
-            ]):
-            habitat_seasons.add('breeding')
-        # habitat nonbreeding season
-        if any([
-                (h['season'] or 'Seasonal Occurrence Unknown') in ('Non-Breeding Season')
-            and (h['suitability'] or 'Unknown') in ('Suitable', 'Unknown')
-            for h in habitats
-            ]):
-            habitat_seasons.add('nonbreeding')
-        # habitat resident season
-        if any([
-                (h['season'] or 'Seasonal Occurrence Unknown') in ('Resident', 'Seasonal Occurrence Unknown')
-            and (h['suitability'] or 'Unknown') in ('Suitable', 'Unknown')
-            for h in habitats
-            ]):
-            habitat_seasons.add('resident')
-        # evaluate combinations
-        if len(habitat_seasons) == 3 or (len(habitat_seasons) == 2 and 'resident' in habitat_seasons):
-            habitat_seasons = {'breeding', 'nonbreeding'}
-
-        # evaluate common combinations and return
-        return range_seasons & habitat_seasons
-    
-    def get_model_range(self, assessment:redlistapi.Assessment, season:str):
-        if season not in ('breeding', 'nonbreeding', 'resident'):
-            raise ValueError("season must be one of 'breeding', 'nonbreeding', 'resident'")
-        return geojson.FeatureCollection([
-                f for f in assessment.ranges_kba['features']
-                if f['properties']['season'] in {season, 'resident'}
-                ])
-        
-    def get_model_habitats(self, assessment:redlistapi.Assessment, season:str):
-            # tests
-            if season not in ('breeding', 'nonbreeding', 'resident'):
-                raise ValueError("season must be one of 'breeding', 'nonbreeding', 'resident'")
-            # fix habitats
-            habitats = aoh.fixer.habitat_fixer(assessment.assessment['habitats'])
-            season_filter = {'Resident', 'Seasonal Occurrence Unknown'}
-            if season == 'breeding':
-                season_filter.add('Breeding Season')
-            if season == 'nonbreeding':
-                season_filter.add('Non-Breeding Season')
-            suitability_filter = {'Suitable', 'Unknown'}
-            return [
-                h for h in habitats
-                if  h['season']      in season_filter
-                and h['suitability'] in suitability_filter
+        # test iucn_ranges structure
+        if self.iucn_ranges:
+            source = ogr.Open(self.iucn_ranges, 0)
+            layer = source.GetLayer()            
+            layer_defn = layer.GetLayerDefn()
+            layer_fields = [
+                layer_defn.GetFieldDefn(i).GetName()
+                for i in range(layer_defn.GetFieldCount())
                 ]
+            source, layer = None, None
+            required_fields = ['id_no', 'presence', 'origin', 'seasonal'] 
+            if not all([field in layer_fields for field in required_fields]):
+                raise ValueError(f"iucn_ranges file does not contain required fields {required_fields}.")
+
+        # test kba_ranges structure
+        if self.kba_ranges:
+            source = ogr.Open(self.kba_ranges, 0)
+            layer = source.GetLayer()            
+            layer_defn = layer.GetLayerDefn()
+            layer_fields = [
+                layer_defn.GetFieldDefn(i).GetName()
+                for i in range(layer_defn.GetFieldCount())
+                ]
+            source, layer = None, None
+            required_fields = ['id_no', 'season'] 
+            if not all([field in layer_fields for field in required_fields]):
+                raise ValueError(f"kba_ranges file does not contain required fields {required_fields}.")
+
+    def combine_seasons(self, seasons):
+        '''Combine combinations of KBA seasons to functional seasons
+
+        examples:
+            {'breeding'}    -> {'breeding'}
+            {'nonbreeding'} -> {'nonbreeding'}
+            {'resident'}    -> {'resident'}
+            {'breeding', 'nonbreeding'} -> {'breeding', 'nonbreeding'}
+            {'breeding', 'resident'}    -> {'breeding', 'nonbreeding'}
+            {'nonbreeding', 'resident'} -> {'breeding', 'nonbreeding'}
+            {'breeding', 'nonbreeding', 'resident'} -> {'breeding', 'nonbreeding'}
+        '''
+        seasons = set(seasons)
+        if seasons.difference({'breeding', 'nonbreeding', 'resident'}):
+            raise ValueError('Unsupported values in seasons')
+        if len(seasons) > 1:
+            seasons = {'breeding', 'nonbreeding'}
+        return seasons
+
+    def get_ranges(self, assessment:redlistapi.Assessment):
+
+        # case where kba_ranges input is provided
+        if self.kba_ranges:
+            source = ogr.Open(self.kba_ranges, 0)
+            layer = source.GetLayer()
+            layer.SetAttributeFilter(f"id_no = {assessment.taxid}")
+            ranges = geojson.FeatureCollection([                                #TODO: remove conversion to geojson
+                geojson.loads(feature.ExportToJson())                           #    : and load layer as vector layer?
+                for feature in layer
+                ])
+            source, layer = None, None # just in case house cleaning
+            return ranges
+
+        # case where iucn_ranges input is provided
+        elif self.iucn_ranges:
+            source = ogr.Open(self.iucn_ranges, 0)
+            layer = source.GetLayer()
+            layer.SetAttributeFilter(f"id_no = {assessment.taxid}")
+            assessment.ranges = geojson.FeatureCollection([                     #TODO: remove conversion to geojson
+                geojson.loads(feature.ExportToJson())                           #    : and load layer as vector layer?
+                for feature in layer
+                ])
+            ranges = assessment.ranges_kba()
+            source, layer = None, None # just in case house cleaning
+            return ranges
+
+        # case where input is not provided and API is used
+        else:
+            if not assessment.ranges:
+                assessment = spatial.spatialise_assessment(assessment, self.token)
+            ranges = assessment.ranges_kba()
+
+        # return
+        return ranges
+
+    def get_habitats(self, assessment:redlistapi.Assessment):
+        habitats = assessment.assessment['habitats']
+        habitats = aoh.fixer.habitat_fixer(habitats)
+        return habitats
     
-    def get_model_habitat_codes(self, assessment:redlistapi.Assessment, season:str):
-        habitats = self.get_model_habitats(assessment=assessment, season=season)
+    def get_range_seasons(self, assessment:redlistapi.Assessment):
+        # note: ranges are already kba-translated, so are seasons within them.
+        ranges = self.get_ranges(assessment)
+        seasons = {f['properties']['season'] for f in ranges['features']}
+        seasons = self.combine_seasons(seasons)
+        return seasons
+    
+    def get_habitat_seasons(self, assessment:redlistapi.Assessment):
+        # setup empty seasons list
+        seasons = set()
+        
+        # get habitats
+        habitats = self.get_habitats(assessment)
+        
+        # only use translateable habitats
+        # note: the translator takes in a list of IUCN habitat codes formatted
+        # with dot-separation ('nn.nn.nn'), while the codes in the assessment
+        # are coded with underscore-separation ('nn_nn_nn), so we transform them
+        # on the fly for the translator.
+        # the translator output will be a list of landcover values that the code
+        # translates to, and if the list is empty it means that the code cannot
+        # be used in a model with that specific landcover.
+        if self.translator:
+            habitats = [
+                h for h in habitats
+                if self.translator([h['code'].replace('_','.')])
+                ]
+
+        # only use suitable habitats
+        habitats = [h for h in habitats if h['suitability'] in ('Suitable', 'Unknown')]
+
+        # create empty season set
+        seasons  = set()
+        
+        # add breeding season
+        if any([h['season'] == 'Breeding Season' for h in habitats]):
+            seasons.add('breeding')
+        
+        # add nonbreeding season
+        if any([h['season'] == 'Non-Breeding Season' for h in habitats]):
+            seasons.add('nonbreeding')
+        
+        # add resident season
+        if any([h['season'] in ('Resident', 'Seasonal Occurrence Unknown') for h in habitats]):
+            seasons.add('resident')
+        
+        # evaluate combinations
+        seasons = self.combine_seasons(seasons)
+        # return
+        return seasons
+    
+    def get_model_seasons(self, assessment:redlistapi.Assessment):
+        # get range and habitat seasons
+        range_seasons = self.get_range_seasons(assessment)
+        habitat_seasons = self.get_habitat_seasons(assessment)
+        # if both are resident, return resident. Note: this is essential.
+        if 'resident' in range_seasons and 'resident' in habitat_seasons:
+            return {'resident'}
+        # otherwise explode resident seasons so that we can discretely compare
+        # which seasons have both teh range and habitat data needed for modeling
+        if 'resident' in range_seasons:
+            range_seasons = {'breeding', 'nonbreeding'}
+        if 'resident' in habitat_seasons:
+            habitat_seasons = {'breeding', 'nonbreeding'}
+        # get the common seasons (breeding, nonbreeding)
+        seasons = range_seasons.intersection(habitat_seasons)
+        # Note: we don't need to combine the final seasons because we are
+        # preemtively returning 'resident'. The preemtive return is essential.
+        # finally return
+        return seasons
+    
+    def get_seasonal_ranges(self, assessment:redlistapi.Assessment, season:str):
+        # get ranges
+        ranges = self.get_ranges(assessment)
+        # filter ranges and convert to GeoJson
+        features = [
+            f for f in ranges['features']
+            if f['properties']['season'] in (season, 'resident')
+            ]
+        ranges = geojson.FeatureCollection(features)
+        # return
+        return ranges
+    
+    def get_seasonal_habitats(self, assessment:redlistapi.Assessment, season:str):
+        '''get a seasonal model habitats from the assessment'''
+
+        # define season filter
+        season_filter = {'Resident', 'Seasonal Occurrence Unknown'}
+        if season == 'resident':
+            pass # filter already defined, but kept for error catching
+        elif season == 'breeding':
+            season_filter.add('Breeding Season')
+        elif season == 'nonbreeding':
+            season_filter.add('Non-Breeding Season')
+        else:
+            raise ValueError(f"Invalid season {season}. Must be 'breeding', 'nonbreeding', or 'resident'.")
+
+        # define suitability filter
+        suitability_filter = {'Suitable', 'Unknown'}
+
+        # get and filter habitats
+        habitats = self.get_habitats(assessment)
+        habitats = [
+            h for h in habitats
+            if  h['season']      in season_filter
+            and h['suitability'] in suitability_filter
+            ]
+
+        # return
+        return habitats 
+
+    def get_seasonal_habitat_codes(self, assessment:redlistapi.Assessment, season:str):
+        # get habitats
+        habitats = self.get_seasonal_habitats(assessment, season)
+        # get codes
         codes = [h['code'] for h in habitats]
+        # translate and return
         if self.translator:
             codes = [code.replace('_', '.') for code in codes]
             return self.translator(codes)
-        else:
-            return codes
-    
-    def get_model_elevations(self, assessment:redlistapi.Assessment):
-        return aoh.fixer.elevation_fixer(
+        # return without translating
+        return codes
+
+    def get_elevations(self, assessment:redlistapi.Assessment):
+        elevations = aoh.fixer.elevation_fixer(
             elevation_lower = assessment.assessment.get('supplementary_info',{}).get('lower_elevation_limit'),
             elevation_upper = assessment.assessment.get('supplementary_info',{}).get('upper_elevation_limit')
             )
-
-    def get_assessment_metadata(self, assessment:redlistapi.Assessment):
+        return elevations
+    
+    def get_model_metadata(self, assessment:redlistapi.Assessment, season:str):
         return {
             'assessment id'  : assessment.assid,
             'taxon id'       : assessment.taxid,
             'scientific name': assessment.scientific_name,
+            'season'         : season,
             'model author'   : f"Daniele Baisero and KBA Secretariat ({datetime.now().year})",
             'model data'     : assessment.assessment.get('url')
             }
 
-    def run_model(self, assessment:redlistapi.Assessment):
+    def get_seasonal_filepath(self, assessment:redlistapi.Assessment, season:str):
+        # get base name
+        if isinstance(self.output_name_by, list):
+            file_name = '_'.join([
+                f'{part}_{str(getattr(assessment, part))}'
+                for part in self.output_name_by
+                ])
+        else:
+            file_name = str(getattr(assessment, self.output_name_by))
+        # add prefix and seasonal postfix
+        file_name = '_'.join(filter(None,(
+            self.output_name_prefix, # prefix part
+            file_name,               # name_by part
+            season                   # season part
+            )))
+        # add extension
+        file_name = file_name + ('.csv.gz' if self.sid_layer else '.tif')
+        # return
+        return os.path.join(self.output_folder, file_name)
 
-        # if not spatial, spatialise
-        if not assessment.ranges:
-            if self.ranges:
-                ranges = ogr.Open(self.ranges, 0)
-                layer = ranges.GetLayer()
-                layer.SetAttributeFilter(f"id_no = {assessment.taxid}")
-                assessment.ranges = geojson.FeatureCollection([
-                    geojson.loads(feature.ExportToJson())
-                    for feature in layer
-                    ])
-                ranges = None
+    def file_exists_run_approval(self, assessment:redlistapi.Assessment, season:str):
+        '''Manages file-exists behaviour
+        
+        Returns True if the model should be run, and False otherwise.
+        Will raise errors in select cases
+        '''
+        output_path = self.get_seasonal_filepath(assessment, season)
+        # manage behaviour in case the output file exists
+        if os.path.exists(output_path) or os.path.exists(f'{output_path}.err'):
+            if self.file_exists_behaviour == 'skip':
+                return False
+            elif self.file_exists_behaviour == 'overwrite':
+                if os.path.exists(output_path):
+                    os.remove(output_path)
+                if os.path.exists(f'{output_path}.err'):
+                    os.remove(f'{output_path}.err')
+                return True
+            elif self.file_exists_behaviour == 'error':
+                raise ValueError({f"The file '{output_path}' or '{output_path}'.err already exists."})
             else:
-                assessment = spatial.spatialise_assessment(assessment, self.token)
+                raise ValueError(
+                    'Invalid parameter for "file_exists_behaviour".'
+                    "supported values are 'error', 'overwrite' and 'skip'."
+                    )
+        else:
+            return True
 
-        # figure out assessment model seasons
-        seasons = self.get_model_seasons(assessment)
+    def run_model(self, assessment:redlistapi.Assessment, season:str, range_fallback = False):
 
-        template_layer = aoh.modlib.RasterLayer(
+        # returns True if the summary should run, and False otherwise.
+        # will also raise appropriate errors.
+        if not self.file_exists_run_approval(assessment, season):
+            return
+        
+        # get output path and metadata
+        output_path = self.get_seasonal_filepath(assessment, season)
+        output_metadata = self.get_model_metadata(assessment, season)
+
+        # run
+        try:
+            # get template layer
+            template_layer = aoh.modlib.RasterLayer(
             name = 'template',
             path = self.template,
             treatment = 'template'
             ) if self.template else None
-        
-        for season in seasons:
-
-            output_file_name = '_'.join(filter(None,(
-                self.output_name_prefix,                       # prefix part
-                str(getattr(assessment, self.output_name_by)), # name by part
-                season                                         # season part
-                ))) + ('.csv.gz' if self.sid_layer else '.tif')
-            
-            output_file_path = os.path.join(self.output_folder, output_file_name)
-
-            if os.path.exists(output_file_name) or os.path.exists(f'{output_file_name}.err'):
-                if self.file_exists_behaviour == 'error':
-                    raise ValueError({f"The file '{output_file_path}' already exists."})
-                elif self.file_exists_behaviour == 'overwrite':
-                    if os.path.exists(output_file_name):
-                        os.remove(output_file_name)
-                    if os.path.exists(f'{output_file_name}.err'):
-                        os.remove(f'{output_file_name}.err')
-                elif self.file_exists_behaviour == 'skip':
-                    continue
-                else:
-                    raise ValueError(
-                        'Invalid parameter for "file_exists_behaviour".'
-                        "supported values are 'error', 'overwrite' and 'skip'."
-                        )
-
-            try:
-                model_layers = []
-
-                if self.habitat_map:
-                    model_layers.append(aoh.modlib.RasterLayer(
-                        name      = 'landcover',
-                        path      = self.habitat_map,
-                        treatment = 'discrete',
-                        values    = self.get_model_habitat_codes(assessment, season)
-                        ))
-
-                if self.elevation_map:
-                    model_layers.append(aoh.modlib.RasterLayer(
-                        name      = 'elevation',
-                        path      = self.elevation_map,
-                        treatment = 'interval',
-                        values    = self.get_model_elevations(assessment)
-                        ))                
-
-                if self.area_layer:
-                    model_layers.append(aoh.modlib.RasterLayer(
-                        name      = 'area',
-                        path      = self.area_layer,
-                        treatment = 'weight'
-                        ))
-
-                model_layers.append(aoh.modlib.GeojsonLayer(
-                    name    = f'{season} range (kba)',
-                    geojson = self.get_model_range(assessment, season)
+            # get model layers
+            model_layers = []
+            if self.habitat_map:
+                model_layers.append(aoh.modlib.RasterLayer(
+                    name      = 'landcover',
+                    path      = self.habitat_map,
+                    treatment = 'discrete',
+                    values    = self.get_seasonal_habitat_codes(assessment, season),
+                    allow_empty_discrete = range_fallback
                     ))
+            if self.elevation_map:
+                model_layers.append(aoh.modlib.RasterLayer(
+                    name      = 'elevation',
+                    path      = self.elevation_map,
+                    treatment = 'interval',
+                    values    = self.get_elevations(assessment)
+                    ))                
+            if self.area_layer:
+                model_layers.append(aoh.modlib.RasterLayer(
+                    name      = 'area',
+                    path      = self.area_layer,
+                    treatment = 'weight'
+                    ))
+            model_layers.append(aoh.modlib.GeojsonLayer(
+                name    = f'{season} range (kba)',
+                geojson = self.get_seasonal_ranges(assessment, season)
+                ))
+            model_parameters = aoh.modlib.ModelParameters(
+                output   = output_path,
+                additional_metadata = output_metadata,
+                template = template_layer,
+                layers   = model_layers,
+                sid      = self.sid_layer
+                )
+            aoh.modeller(model_parameters = model_parameters)
+        
+        except Exception as e:
+            with open(output_path + '.err', 'w') as file:
+                file.write(traceback.format_exc())
 
-                model_parameters = aoh.modlib.ModelParameters(
-                    output   = output_file_path,
-                    additional_metadata = self.get_assessment_metadata(assessment=assessment),
-                    template = template_layer,
-                    layers   = model_layers,
-                    sid      = self.sid_layer
-                    )
+    def run_range(self, assessment:redlistapi.Assessment, season:str):
+        run_model(assessment, season, range_fallback = True)
 
-                aoh.modeller(model_parameters = model_parameters)
+    def run_species(self, assessment:redlistapi.Assessment):
 
-            except Exception as e:
-                with open(output_file_path + '.err', 'w') as file:
-                    file.write(str(e))
+        # get model seasons
+        model_seasons = self.get_model_seasons(assessment)
 
-    def run_model_by_assessment_id(self, assid:int):
+        # run models
+        for season in model_seasons:
+            self.run_model(assessment, season)
+        
+        # if we are making the sid summaries, we want some range fallbacks.
+        if self.sid_layer:
+
+            # for this we will also need range seasons
+            range_seasons = self.get_range_seasons(assessment)
+
+            # if no model seasons but range seasons, run all range seasons
+            if len(model_seasons) == 0:
+                for season in range_seasons:
+                    self.run_range(assessment, season)
+
+            # cases where more range summaries can be made than model summaries
+            # note that:
+            # if model_seasons == {'breeding', 'nonbreeding'}, there is no need
+            # to run ranges as all seasons are run explicitly.
+            # if model_seasons == {'resident'}, there is no need to run ranges
+            # as this is only possible if ranges are {'resident'} as well.
+            # therefore the only remaining cases are below.
+            if len(model_seasons) == 1:
+                # if model is only breeding
+                if 'breeding' in model_seasons:
+                    if 'resident' in range_seasons or 'nonbreeding' in range_seasons:
+                        self.run_range(assessment, 'nonbreeding')
+                # if model is only nonbreeding
+                if 'nonbreeding' in model_seasons:
+                    if 'resident' in range_seasons or 'breeding' in range_seasons:
+                        self.run_range(assessment, 'breeding')
+
+    def run_species_by_assessment_id(self, assid:int):
         assessment = self.assessment_factory.from_assessment_id(assessment_id=assid)
-        self.run_model(assessment)
+        self.run_species(assessment)
 
-    def run_model_by_taxon_id(self, taxid:int):
+    def run_species_by_taxon_id(self, taxid:int):
         assessment = self.assessment_factory.from_taxid(taxid=taxid)
-        self.run_model(assessment)
+        self.run_species(assessment)
 
-    def run_model_by_scientific_name(self, scientific_name:str):
+    def run_species_by_scientific_name(self, scientific_name:str):
         assessment = self.assessment_factory.from_scientific_name(
             genus_name   = scientific_name.split()[0],
             species_name = scientific_name.split()[1]
             )
-        self.run_model(assessment)
+        self.run_species(assessment)
+
+    def run_species_by_json(self, input:str):
+        assessment = self.assessment_factory.from_json(input)
+        self.run_species(assessment)
 
     def get_all_assids(self):
         '''get a list of all assessment ids for the current red list version'''
@@ -256,36 +448,9 @@ class kba_model_factory:
 
 
 
-def kba_api_modeller(
 
-        ):
-    """Automatically create a species model.
 
-    Suitable for serial modelling using the IUCN API.
 
-    The `species` will be modelled once if the species is resident, or twice if
-    it has different breeding/nonbreeding ranges or habitat suitabilities.
-    All appropriate models will be writen in the `path` folder using the
-    `species` parameter as prefix and appripriate suitability as suffix.
-    E.g.
-        Canis_lupus_resident.gpkg
-        3746_resident.gpkg
-        Ursus_maritimus_breeding.gpkg
-        Ursus_maritimus_nonbreeding.gpkg
-        22823_breeding.gpkg
-        22823_nonbreeding.gpkg
-    
-    If `sid` is provided, a species spatial summary output is returned
 
-        parameters:
-            species (int, str, iucn_modlib.Taxon): The species' binomial, SIS taxon id,
-            or an iucn_modlib.Taxon object.
-            path (str): The file path of the folder where to write the file.
-            landc (str): The file path to the landcover file
-            dem (str): The file path to the DEM file.
-            mask (str): The file path to the mask vector file.
-            token (str): A valid IUCN API token.
-            area (str): Optional. The file path to the area file.
-            sid (str): Optional. The file path to the spatial id file.
-    """
-    
+
+

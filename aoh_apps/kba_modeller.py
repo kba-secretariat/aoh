@@ -325,9 +325,10 @@ class kba_model_factory:
             return True
 
     def run_model(self, assessment:redlistapi.Assessment, season:str, range_fallback = False):
-
+        
         # returns True if the summary should run, and False otherwise.
         # will also raise appropriate errors.
+        # therefore if no approval, exit
         if not self.file_exists_run_approval(assessment, season):
             return
         
@@ -339,10 +340,10 @@ class kba_model_factory:
         try:
             # get template layer
             template_layer = aoh.modlib.RasterLayer(
-            name = 'template',
-            path = self.template,
-            treatment = 'template'
-            ) if self.template else None
+                name = 'template',
+                path = self.template,
+                treatment = 'template'
+                ) if self.template else None
             # get model layers
             model_layers = []
             if self.habitat_map:
@@ -384,7 +385,7 @@ class kba_model_factory:
                 file.write(traceback.format_exc())
 
     def run_range(self, assessment:redlistapi.Assessment, season:str):
-        run_model(assessment, season, range_fallback = True)
+        self.run_model(assessment, season, range_fallback = True)
 
     def run_species(self, assessment:redlistapi.Assessment):
 
@@ -413,7 +414,7 @@ class kba_model_factory:
             # if model_seasons == {'resident'}, there is no need to run ranges
             # as this is only possible if ranges are {'resident'} as well.
             # therefore the only remaining cases are below.
-            if len(model_seasons) == 1:
+            elif len(model_seasons) == 1:
                 # if model is only breeding
                 if 'breeding' in model_seasons:
                     if 'resident' in range_seasons or 'nonbreeding' in range_seasons:

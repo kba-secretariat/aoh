@@ -54,7 +54,8 @@ class RasterLayer(_ModelLayer):
                      )
 
         if self.treatment == 'discrete':
-            if not self.values and not self.allow_empty_discrete:
+            #if len(self.values) == 0:
+            if (not self.values) and (not self.allow_empty_discrete):
                 raise ValueError(f"{self.name}: values must be provided with '{self.treatment}' treatment")
 
         if self.treatment == 'interval':

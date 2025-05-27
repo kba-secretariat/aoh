@@ -10,7 +10,8 @@ from osgeo import ogr, gdal
 
 # Setup GeoJSON max object size in MB (default = 200).
 # From GDAL >= 3.5.2 value can be set to 0 for unlimited.
-gdal.SetConfigOption('OGR_GEOJSON_MAX_OBJ_SIZE', '5000')
+#gdal.SetConfigOption('OGR_GEOJSON_MAX_OBJ_SIZE', '5000')
+os.environ["OGR_GEOJSON_MAX_OBJ_SIZE"] = "99999999"
 
 class kba_model_factory:
     def __init__(

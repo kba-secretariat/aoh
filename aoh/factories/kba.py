@@ -135,7 +135,7 @@ class KbaModelFactory:
 
     def get_habitats(self, assessment:redlistapi.Assessment):
         habitats = assessment.assessment['habitats']
-        habitats = aoh.fixer.habitat_fixer(habitats)
+        habitats = aoh.fixers.habitat_fixer(habitats)
         return habitats
     
     def get_range_seasons(self, assessment:redlistapi.Assessment):
@@ -262,7 +262,7 @@ class KbaModelFactory:
         return codes
 
     def get_elevations(self, assessment:redlistapi.Assessment):
-        elevations = aoh.fixer.elevation_fixer(
+        elevations = aoh.fixers.elevation_fixer(
             elevation_lower = assessment.assessment.get('supplementary_info',{}).get('lower_elevation_limit'),
             elevation_upper = assessment.assessment.get('supplementary_info',{}).get('upper_elevation_limit')
             )
@@ -340,7 +340,7 @@ class KbaModelFactory:
         # run
         try:
             # get template layer
-            template_layer = aoh.modlib.RasterLayer(
+            template_layer = aoh.RasterLayer(
                 name = 'template',
                 path = self.template,
                 treatment = 'template'
@@ -348,7 +348,7 @@ class KbaModelFactory:
             # get model layers
             model_layers = []
             if self.habitat_map:
-                model_layers.append(aoh.modlib.RasterLayer(
+                model_layers.append(aoh.RasterLayer(
                     name      = 'landcover',
                     path      = self.habitat_map,
                     treatment = 'discrete',
@@ -356,23 +356,23 @@ class KbaModelFactory:
                     allow_empty_discrete = range_fallback
                     ))
             if self.elevation_map:
-                model_layers.append(aoh.modlib.RasterLayer(
+                model_layers.append(aoh.RasterLayer(
                     name      = 'elevation',
                     path      = self.elevation_map,
                     treatment = 'interval',
                     values    = self.get_elevations(assessment)
                     ))                
             if self.area_layer:
-                model_layers.append(aoh.modlib.RasterLayer(
+                model_layers.append(aoh.RasterLayer(
                     name      = 'area',
                     path      = self.area_layer,
                     treatment = 'weight'
                     ))
-            model_layers.append(aoh.modlib.GeojsonLayer(
+            model_layers.append(aoh.GeojsonLayer(
                 name    = f'{season} range (kba)',
                 geojson = self.get_seasonal_ranges(assessment, season)
                 ))
-            model_parameters = aoh.modlib.ModelParameters(
+            model_parameters = aoh.ModelParameters(
                 output   = output_path,
                 additional_metadata = output_metadata,
                 template = template_layer,

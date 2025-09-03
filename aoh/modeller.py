@@ -1,8 +1,8 @@
 
 import tempfile
 import os
-from . import lib
-from .modlib import ModelParameters, RasterLayer, VectorLayer, GeojsonLayer
+from . import mappers
+from .parameters import ModelParameters, RasterLayer, VectorLayer, GeojsonLayer
 
 
 #def modeller(
@@ -113,7 +113,7 @@ def modeller(
                 raise ValueError('Unsupported layer type.')
 
         # run model
-        output = lib.mod.model_engine(
+        output = mappers.model_engine(
             output     = model_parameters.output,
             metadata   = model_parameters.get_metadata(),
             layers     = layers,

@@ -5,15 +5,15 @@ from typing import List, Optional, Union, Dict
 import os
 import json
 import geojson
-from geojson import GeoJSON # for some reason is needed externally
-from ..lib.mask import make_mask
+from geojson import GeoJSON
+from .mappers.mask import make_mask
 import warnings
 
 # Setup GeoJSON max object size in MB (default = 200).
 # From GDAL >= 3.5.2 value can be set to 0 for unlimited.
 #gdal.SetConfigOption('OGR_GEOJSON_MAX_OBJ_SIZE', '5000')
 # But in this implementation we are using GeoJSON directly? So using os variable
-os.environ["OGR_GEOJSON_MAX_OBJ_SIZE"] = "5000"
+os.environ["OGR_GEOJSON_MAX_OBJ_SIZE"] = "99999999"
 
 
 @dataclass

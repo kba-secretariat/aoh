@@ -4,7 +4,6 @@ import traceback
 
 from   datetime import datetime
 import redlistapi
-from   redlistapi import spatial
 import geojson
 from osgeo import ogr, gdal
 
@@ -13,7 +12,7 @@ from osgeo import ogr, gdal
 #gdal.SetConfigOption('OGR_GEOJSON_MAX_OBJ_SIZE', '5000')
 os.environ["OGR_GEOJSON_MAX_OBJ_SIZE"] = "99999999"
 
-class kba_model_factory:
+class KbaModelFactory:
     def __init__(
             self,
             token,
@@ -126,6 +125,7 @@ class kba_model_factory:
 
         # case where input is not provided and API is used
         else:
+            raise ValueError('Either a KBA_ranges file or an IUCN_ranges file must be provided.')
             if not assessment.ranges:
                 assessment = spatial.spatialise_assessment(assessment, self.token)
             ranges = assessment.ranges_kba()

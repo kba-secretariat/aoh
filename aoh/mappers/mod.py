@@ -5,6 +5,7 @@ import os
 import gzip
 import shutil
 
+gdal.UseExceptions()
 
 def rasterArrayWindow(template, mask):
     ''' return a template's window parameters according to a raster mask

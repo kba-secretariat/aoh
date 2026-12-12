@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kba_aoh"
+description = "A package for efficient AOH model development"
+version = "0.1"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Daniele Baisero", email = "daniele.baisero@gmail.com" }]
+keywords = [
+  "KBA",
+  "Key Biodiversity Area",
+  "AOH",
+  "Area Of Habitat"
+  ]
+dependencies = [
+  "geojson",
+  "redlistapi",
+  "pandas"
+  ]
+
+[project.optional-dependencies]
+test = [
+  "pytest",
+  "ruff"
+  ]
+
+[project.urls]
+homepage = "https://github.com/kba-secretariat/aoh"
+repository = "https://github.com/kba-secretariat/aoh"
+"bugtracker" = "https://github.com/kba-secretariat/aoh"

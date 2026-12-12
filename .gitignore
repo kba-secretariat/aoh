@@ -1,0 +1,23 @@
+# Byte-compiled / cache
+__pycache__/
+.pytest_cache
+*.py[cod]
+
+
+# Virtual environments
+.venv/
+env/
+venv/
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+
+# IDE files
+.vscode/
+.idea/
+
+# files
+*.env
+*.pkl

@@ -11,8 +11,8 @@ def rasterArrayWindow(template, mask):
 
     Given two rasters that are assumed to have aligned pixels but different
     extents, return parameters that describe the window of overlap between the
-    mask and the template. The mask is assumed to be contained within the
-    template.
+    mask and the template. The mask is not assumed to be contained within the
+    template, but only the overlap window will be processed.
 
     WARNING:
         If supplied, sid must describe contiguous areas. Otherwise, the output
@@ -31,19 +31,46 @@ def rasterArrayWindow(template, mask):
             }
     '''
     # open file GeoTransforms
-    tGT = gdal_open(template, gdal.GA_ReadOnly).GetGeoTransform()
+    template_dataset = gdal_open(template, gdal.GA_ReadOnly)
+    tGT= template_dataset.GetGeoTransform()
     mask_dataset = gdal_open(mask, gdal.GA_ReadOnly)
     mGT = mask_dataset.GetGeoTransform()
     # test resolutions
     if tGT[1] != mGT[1] or tGT[5] != mGT[5]:
         raise Exception('X and/or Y resolution mismatch')
-    # test alignments TODO
+    # test alignments # cannot be currently guaranteed?
+    #if (tGT[0]-mGT[0])%tGT[1] != 0 or (tGT[3]-mGT[3])%tGT[5] != 0:
+    #    raise Exception('Horizontal and/or Vertical disalignment')
+    # test rotations
+    if tGT[2] != mGT[2] or tGT[4] != mGT[4]:
+        raise Exception('Row and/or Column rotation mismatch')
+    # calculate overlap window XY extents and resolutions
+    windowXres = tGT[1]
+    windowXmin = max(tGT[0],mGT[0])
+    windowXmax = min(
+        tGT[0] + (tGT[1] * template_dataset.RasterXSize),
+        mGT[0] + (mGT[1] *     mask_dataset.RasterXSize)
+        )
+    windowXsiz = int((windowXmax - windowXmin) / abs(windowXres))
+    windowYres = tGT[5]
+    windowYmax = min(tGT[3],mGT[3])
+    windowYmin = max(
+        tGT[3] + (tGT[5] * template_dataset.RasterXSize),
+        mGT[3] + (mGT[5] *     mask_dataset.RasterXSize)
+        )
+    windowYsiz = int((windowYmax - windowYmin) / abs(windowYres))
     # calculate outputs
     output = {
         'xoff':  (mGT[0] - tGT[0]) / tGT[1],
         'yoff':  (mGT[3] - tGT[3]) / tGT[5],
         'xsize': mask_dataset.RasterXSize,
         'ysize': mask_dataset.RasterYSize
+        }
+    output = {
+        'xoff':  (windowXmin - tGT[0]) / tGT[1],
+        'yoff':  (windowYmax - tGT[3]) / tGT[5],
+        'xsize': windowXsiz,
+        'ysize': windowYsiz
         }
     # return
     return output
@@ -256,3 +283,22 @@ def saveModel(path, landc, dem, mask, habs, dems, area = None, sid = None, retur
             return outputSum
         else:
             return path
+
+def summariseModel(path, model, sid, sid_summary, area = None):
+    '''Summarises a binary or area model along a spatial ID (sid) raster
+    
+        Parameters:
+            path (str): path of the output map or summary file.
+            model (str): path of the binary or area model.
+            sid (str): path to the spatial id file. Requires the area parameter.
+                If supplied, a summary output file that matches id values to the
+                total area per id will be returned.
+            sid_summary (bool): Optional. If true the function will return the
+                output's sum, independently of where the output was written.
+                Write to /dev/null to only obtain the sum. For sid runs, the AOH
+                sum will be returned.
+            area (str): path to the area map (optional). If supplied (and no sid
+                is provided), the output map will have each suitable pixel's
+                area written in. Otherwise, the map will be 1-bit encoded binary.
+
+    '''

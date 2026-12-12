@@ -26,7 +26,8 @@ jobs:
       - name: Install GDAL (in virtualenv)
         run: |
           # OS library requirement
-          apt update && apt --yes install libgdal-dev
+          sudo apt-get update
+          sudo apt-get install -y libgdal-dev gdal-bin
           
           # Print python version for debugging
           python --version

@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 
-from ..modlib.IUCNHabitatCodes import IUCNHabitatCodes_v3_1
+from .IUCNHabitatCodes import IUCNHabitatCodes_v3_1
 
 def toJung(codes):
     '''Translate IUCN habitat codes to Jung habitat codes

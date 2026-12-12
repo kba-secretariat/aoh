@@ -1,1 +1,0 @@
-from .kba_modeller import kba_model_factory

@@ -1,34 +1,36 @@
-# aoh modeller
+# KBA AOH
 Package to develop and process AOH models.
 
 ## Name
-aoh
+kba_aoh
 
 ## Description
 A Pyhton package to automate the development Area Of Habitat (AOH) models.
 
 IUCN defines AOH as suitable habitat within suitable elevation within a species' range. This package facilitates the development of these models in a highly efficient manner.
 
-You may be interested to also install the iucn-modlib package to create automatic frameworks.
-
-```https://gitlab.com/daniele.baisero/iucn-modlib```
 
 ## Installation
 
-### From GitLab
-```pip install git+https://gitlab.com/daniele.baisero/aoh```
 
-If you want to use the optional apps, you will need to install additional requirements.  
-```pip install -e git+https://gitlab.com/daniele.baisero/aoh#egg=aoh[apps]```
+### From GitHub
+```shell
+pip install git+https://github.com/kba-secretariat/aoh
+```
 
 ### From PIP
-```pip install aoh```
+```shell
+pip install kba_aoh
+```
 
 ## Requirements
-This package will require the gdal python package to be installed in your system. This can be installed via the python ```gdal``` or ```osgeo``` packages. The ```gdal``` and ```osgeo``` packages will also require gdal binary libraries to be installed on your operating system. This unfortunately needs to be done outside of python.
+This package will require the gdal python package to be installed in your system. This can be installed via the python ```gdal``` or ```osgeo``` packages. The ```gdal``` and ```osgeo``` packages will also require gdal binary libraries to be installed on your operating system. This unfortunately needs to be done outside of python and prior to package installation via pip.
 
-On a Linux system, if you have ```libgdal-dev``` installed, you can install the python gdal package with
-`` pip install gdal==`gdal-config --version` ``
+On a Linux system you can install the python gdal package using the following
+```shell
+sudo apt install libgdal-dev
+pip install gdal==`gdal-config --version`
+```
 
 ## Usage
 
@@ -73,6 +75,39 @@ aoh.modeller(
     sid        = None,
     return_sum = False
     )
+
+# Run a model using a KBA factory from a species assessment
+factory = aoh.factories.KbaModelFactory(
+    token = 'MY_RED_LIST_API_TOKEN,
+    template = '/path/to/landcover_file.tif',
+    habitat_map = '/path/to/landcover_file.tif',
+    translator = aoh.translators.toESACCI(),
+    elevation_map = '/path/to/elevation_file.tif',
+    output_folder = '/path/to/output_folder',
+    area_layer = None,
+    sid_layer = None,
+    output_name_prefix = None,
+    output_name_by = ['taxid','assid'],
+    file_exists_behaviour = 'error',
+    iucn_ranges = None,
+    kba_ranges = None
+    )
+)
+
+aoh.modeller(
+    path       = '/path/to/output_file.tif',
+    landc      = '/path/to/landcover_file.tif',
+    dem        = '/path/to/elevation_file.tif',
+    habs       = [170, 202, 210, 180], # list of suitable landcover pixel values
+    dems       = (-500, 3),            # min and max elevation boundaries
+    maskRast   = None,
+    maskVect   = '/path/to/species_vector_mask.tif',
+    maskWhere  = "id_no = 39994 and (presence = 'resident' or presence = 'breeding')",
+    area       = None,
+    sid        = None,
+    return_sum = False
+    )
+
 
 
 # If the additional area raster file is included, the output will not be binary,
@@ -135,7 +170,7 @@ print(f'Total area is {total_area}')
 ```
 
 ## Support
-For support please use the issue tracker at [https://gitlab.com/daniele.baisero/aoh](https://gitlab.com/daniele.baisero/aoh).
+For support please use the issue tracker at [https://github.com/kba-secretariat/aoh/issues](https://github.com/kba-secretariat/aoh/issues).
 
 ## Contributing
 The project is open to contributions. Please contact Daniele Baisero.
@@ -144,7 +179,7 @@ The project is open to contributions. Please contact Daniele Baisero.
 This package was ideated, designed and coded by Daniele Baisero. Michael Dales provided invaluable feedback and improvements.
 
 ## License
-ISC license. Please read the LICENSE file.
+MIT license. Please read the LICENSE file.
 
 ## Project status
 This library is under active development.

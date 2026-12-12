@@ -1,6 +1,9 @@
 import aoh
 import os
+from pathlib import Path
+import shutil
 import traceback
+from time import sleep
 
 from   datetime import datetime
 import redlistapi
@@ -21,10 +24,11 @@ class KbaModelFactory:
             translator,
             elevation_map,
             output_folder,
+            previous_output_folder = None,
             area_layer = None,
             sid_layer = None,
             output_name_prefix = None,
-            output_name_by = ['taxid','assid'],
+            output_name_by = ['scientific_name','taxid','assid'],
             file_exists_behaviour = 'error',
             iucn_ranges = None,
             kba_ranges = None
@@ -39,6 +43,7 @@ class KbaModelFactory:
         self.area_layer     = area_layer
         self.sid_layer      = sid_layer
         self.output_folder  = output_folder
+        self.previous_output_folder = previous_output_folder
         self.output_name_prefix = output_name_prefix
         self.output_name_by = output_name_by
         self.file_exists_behaviour = file_exists_behaviour
@@ -59,7 +64,7 @@ class KbaModelFactory:
                 for i in range(layer_defn.GetFieldCount())
                 ]
             source, layer = None, None
-            required_fields = ['id_no', 'presence', 'origin', 'seasonal'] 
+            required_fields = ['sis_taxon_id', 'presence', 'origin', 'seasonal'] 
             if not all([field in layer_fields for field in required_fields]):
                 raise ValueError(f"iucn_ranges file does not contain required fields {required_fields}.")
 
@@ -73,9 +78,10 @@ class KbaModelFactory:
                 for i in range(layer_defn.GetFieldCount())
                 ]
             source, layer = None, None
-            required_fields = ['id_no', 'season'] 
+            required_fields = ['sis_taxon_id', 'season'] 
             if not all([field in layer_fields for field in required_fields]):
                 raise ValueError(f"kba_ranges file does not contain required fields {required_fields}.")
+
 
     def combine_seasons(self, seasons):
         '''Combine combinations of KBA seasons to functional seasons
@@ -102,7 +108,7 @@ class KbaModelFactory:
         if self.kba_ranges:
             source = ogr.Open(self.kba_ranges, 0)
             layer = source.GetLayer()
-            layer.SetAttributeFilter(f"id_no = {assessment.taxid}")
+            layer.SetAttributeFilter(f"sis_taxon_id = {assessment.taxid}")
             ranges = geojson.FeatureCollection([                                #TODO: remove conversion to geojson
                 geojson.loads(feature.ExportToJson())                           #    : and load layer as vector layer?
                 for feature in layer
@@ -114,7 +120,7 @@ class KbaModelFactory:
         elif self.iucn_ranges:
             source = ogr.Open(self.iucn_ranges, 0)
             layer = source.GetLayer()
-            layer.SetAttributeFilter(f"id_no = {assessment.taxid}")
+            layer.SetAttributeFilter(f"sis_tason_id = {assessment.taxid}")
             assessment.ranges = geojson.FeatureCollection([                     #TODO: remove conversion to geojson
                 geojson.loads(feature.ExportToJson())                           #    : and load layer as vector layer?
                 for feature in layer
@@ -278,25 +284,153 @@ class KbaModelFactory:
             'model data'     : assessment.assessment.get('url')
             }
 
-    def get_seasonal_filepath(self, assessment:redlistapi.Assessment, season:str):
+    def get_file_name(self, assessment:redlistapi.Assessment, season:str):
+                # ensure output_name_by is a list
+        if isinstance(self.output_name_by, str):
+            self.output_name_by = [self.output_name_by]
+        elif not isinstance(self.output_name_by, list):
+            self.output_name_by = list(self.output_name_by)
         # get base name
-        if isinstance(self.output_name_by, list):
-            file_name = '_'.join([
-                f'{part}_{str(getattr(assessment, part))}'
-                for part in self.output_name_by
-                ])
-        else:
-            file_name = str(getattr(assessment, self.output_name_by))
+        # use __ (dunder) as field separator
+        # use = (assignment) as key-value delimiter
+        # use _ (under) as space encoding within values
+        file_name = '__'.join([
+            f'{part}={str(getattr(assessment, part)).strip().replace(" ", "_")}'
+            for part in self.output_name_by
+            ])
         # add prefix and seasonal postfix
-        file_name = '_'.join(filter(None,(
+        # use __ (dunder) as field separator
+        file_name = '__'.join(filter(None,(
             self.output_name_prefix, # prefix part
             file_name,               # name_by part
-            season                   # season part
+            f'season={season}'       # season part
             )))
         # add extension
         file_name = file_name + ('.csv.gz' if self.sid_layer else '.tif')
         # return
-        return os.path.join(self.output_folder, file_name)
+        return file_name
+
+
+    def get_output_filepath(self, assessment:redlistapi.Assessment, season:str):
+        # get file name
+        file_name = self.get_file_name(assessment, season)
+        # add path
+        file_path = Path(self.output_folder) / file_name
+        # return
+        return file_path
+
+
+    def get_previous_filepath(self, assessment:redlistapi.Assessment, season:str) -> Path | None:
+        if not self.previous_output_folder:
+            return None
+
+        folder = Path(self.previous_output_folder)
+        ext = self.get_output_filepath(assessment, season).suffix
+        assid = str(assessment.assid)
+
+        # Build the index only once per folder.
+        cache = getattr(self, "_previous_files_by_assid_cache", None)
+        folder_key = str(folder)
+
+        if cache is None or cache[0] != folder_key:
+            index: dict[str, list[str]] = {}
+            marker = "__assid="
+
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    name = entry.name
+                    # Skips
+                    if not name.endswith(ext) or not entry.is_file():
+                        continue
+                    # Remove the extension.
+                    stem = name[:-len(ext)]
+                    # Find the assid field.
+                    pos = stem.find(marker)
+                    if pos == -1:
+                        continue
+                    # Find the assid value
+                    start = pos + len(marker)
+                    end = stem.find("__", start)
+                    assid = stem[start:] if end == -1 else stem[start:end]
+                    # Append the filename
+                    if assid:
+                        index.setdefault(assid, []).append(name)
+
+            cache = (folder_key, index)
+            self._previous_files_by_assid_cache = cache
+
+        season_marker = f"__season={season}"
+
+        # Examine only filenames indexed under this assid.
+        for name in cache[1].get(assid, ()):
+            if not name.endswith(ext):
+                continue
+
+            # Require an exact season field, regardless of field order.
+            if (
+                f"{season_marker}__" not in name
+                and not name.endswith(season_marker + ext)
+            ):
+                continue
+
+            return folder / name
+
+        return None
+
+
+    ## TEMPORARY: delete after the 2026.1 run
+    #def get_previous_filepath(self, assessment:redlistapi.Assessment, season:str) -> Path | None:
+    #    if not self.previous_output_folder:
+    #        return None
+    #
+    #    folder = Path(self.previous_output_folder)
+    #    ext = self.get_output_filepath(assessment, season).suffix
+    #    assid = str(assessment.assid)
+    #
+    #    # Build the index only once per folder.
+    #    cache = getattr(self, "_previous_files_by_assid_cache", None)
+    #    folder_key = str(folder)
+    #
+    #    if cache is None or cache[0] != folder_key:
+    #        index: dict[str, list[str]] = {}
+    #        marker = "_assid_"
+    #
+    #        with os.scandir(folder) as entries:
+    #            for entry in entries:
+    #                name = entry.name
+    #                # Skips
+    #                if not name.endswith(ext) or not entry.is_file():
+    #                    continue
+    #                # Remove the extension.
+    #                stem = name[:-len(ext)]
+    #                # Find the assid field.
+    #                pos = stem.find(marker)
+    #                if pos == -1:
+    #                    continue
+    #                # Find the assid value
+    #                start = pos + len(marker)
+    #                end = stem.find("_", start)
+    #                assid = stem[start:] if end == -1 else stem[start:end]
+    #                # Append the filename
+    #                if assid:
+    #                    index.setdefault(assid, []).append(name)
+    #
+    #        cache = (folder_key, index)
+    #        self._previous_files_by_assid_cache = cache
+    #
+    #    # Examine only filenames indexed under this assid.
+    #    for name in cache[1].get(assid, ()):
+    #        if not name.endswith(ext):
+    #            continue
+    #
+    #        # Require an exact season field, regardless of field order.
+    #        if f"_{season}{ext}" not in name:
+    #            continue
+    #
+    #        return folder / name
+    #
+    #    return None
+
 
     def file_exists_run_approval(self, assessment:redlistapi.Assessment, season:str):
         '''Manages file-exists behaviour
@@ -304,19 +438,19 @@ class KbaModelFactory:
         Returns True if the model should be run, and False otherwise.
         Will raise errors in select cases
         '''
-        output_path = self.get_seasonal_filepath(assessment, season)
+        # define paths
+        output_path = self.get_output_filepath(assessment, season)
+        output_path_err = Path(f"{output_path}.err")
         # manage behaviour in case the output file exists
-        if os.path.exists(output_path) or os.path.exists(f'{output_path}.err'):
+        if output_path.exists() or output_path_err.exists():
             if self.file_exists_behaviour == 'skip':
                 return False
             elif self.file_exists_behaviour == 'overwrite':
-                if os.path.exists(output_path):
-                    os.remove(output_path)
-                if os.path.exists(f'{output_path}.err'):
-                    os.remove(f'{output_path}.err')
+                output_path.unlink(missing_ok=True)
+                output_path_err.unlink(missing_ok=True)
                 return True
             elif self.file_exists_behaviour == 'error':
-                raise ValueError({f"The file '{output_path}' or '{output_path}'.err already exists."})
+                raise ValueError({f"The file '{str(output_path)}' or '{str(output_path_err)}' already exists."})
             else:
                 raise ValueError(
                     'Invalid parameter for "file_exists_behaviour".'
@@ -324,6 +458,7 @@ class KbaModelFactory:
                     )
         else:
             return True
+
 
     def run_model(self, assessment:redlistapi.Assessment, season:str, range_fallback = False):
         
@@ -334,8 +469,18 @@ class KbaModelFactory:
             return
         
         # get output path and metadata
-        output_path = self.get_seasonal_filepath(assessment, season)
+        output_path = self.get_output_filepath(assessment, season)
+        output_path_err = Path(f"{output_path}.err")
         output_metadata = self.get_model_metadata(assessment, season)
+
+        # copy from previous run
+        previous_path = self.get_previous_filepath(assessment, season)
+        if previous_path:
+            #shutil.copy2(previous_path, output_path)
+            tmp_path = output_path.with_name(previous_path.name + ".part")
+            shutil.copy2(previous_path, tmp_path)
+            tmp_path.replace(output_path)
+            return
 
         # run
         try:
@@ -373,7 +518,7 @@ class KbaModelFactory:
                 geojson = self.get_seasonal_ranges(assessment, season)
                 ))
             model_parameters = aoh.ModelParameters(
-                output   = output_path,
+                output   = str(output_path),
                 additional_metadata = output_metadata,
                 template = template_layer,
                 layers   = model_layers,
@@ -382,11 +527,12 @@ class KbaModelFactory:
             aoh.modeller(model_parameters = model_parameters)
         
         except Exception as e:
-            with open(output_path + '.err', 'w') as file:
-                file.write(traceback.format_exc())
+            output_path_err.write_text(traceback.format_exc())
+
 
     def run_range(self, assessment:redlistapi.Assessment, season:str):
         self.run_model(assessment, season, range_fallback = True)
+
 
     def run_species(self, assessment:redlistapi.Assessment):
 
@@ -426,22 +572,25 @@ class KbaModelFactory:
                         self.run_range(assessment, 'breeding')
 
     def run_species_by_assessment_id(self, assid:int):
+        sleep(1)
         assessment = self.assessment_factory.from_assessment_id(assessment_id=assid)
         self.run_species(assessment)
 
     def run_species_by_taxon_id(self, taxid:int):
+        sleep(1)
         assessment = self.assessment_factory.from_taxid(taxid=taxid)
         self.run_species(assessment)
 
     def run_species_by_scientific_name(self, scientific_name:str):
+        sleep(1)
         assessment = self.assessment_factory.from_scientific_name(
             genus_name   = scientific_name.split()[0],
             species_name = scientific_name.split()[1]
             )
         self.run_species(assessment)
 
-    def run_species_by_json(self, input:str):
-        assessment = self.assessment_factory.from_json(input)
+    def run_species_by_json(self, json:str):
+        assessment = self.assessment_factory.from_json(json)
         self.run_species(assessment)
 
     def get_all_assids(self):
